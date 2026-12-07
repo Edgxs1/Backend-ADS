@@ -126,13 +126,10 @@ export async function cambiarEstadoReporte(
 
   if (rol === 'Residente') {
     if (input.estado !== ESTADO_VALIDADO) {
-      throw new AppError(
-        403,
-        'Un Residente solo puede validar reportes',
-      );
+      throw new AppError(403, 'Un Residente solo puede validar reportes');
     }
   } else if (rol === 'Administrador') {
-    if (input.estado === ESTADO_VALIDADO) {
+    if (input.estado !== ESTADO_POR_REVISAR) {
       throw new AppError(
         403,
         'Un Administrador no puede validar reportes; solo puede regresarlos a "Por revisar"',
@@ -155,5 +152,19 @@ export async function cambiarEstadoReporte(
     'Reporte no encontrado en esta obra',
   );
 
-  return actualizarEstadoRepo(idReporte, input.estado);
+  if (input.estado === ESTADO_POR_REVISAR) {
+    if (reporte.estado !== ESTADO_VALIDADO) {
+      throw new AppError(409, 'Solo se puede reabrir un reporte que esté validado');
+    }
+
+    return actualizarEstadoRepo(idReporte, ESTADO_POR_REVISAR, {
+      reabierto_por: idUsuario,
+      reabierto_at: new Date().toISOString(),
+    });
+  }
+
+  return actualizarEstadoRepo(idReporte, ESTADO_VALIDADO, {
+    reabierto_por: null,
+    reabierto_at: null,
+  });
 }

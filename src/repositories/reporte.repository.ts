@@ -30,6 +30,8 @@ export interface Reporte {
   estado_equipo: string | null;
   avance_general: number | null;
   fecha_estimada_conclusion: string | null;
+  reabierto_por: string | null;
+  reabierto_at: string | null;
 }
 
 export interface ReporteConCreador extends Reporte {
@@ -78,7 +80,7 @@ function extraerCorreo(
 }
 
 const COLUMNS =
-  'id_reporte, id_obra, id_creador, estado, created_at, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion';
+  'id_reporte, id_obra, id_creador, estado, created_at, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion, reabierto_por, reabierto_at';
 
 export async function crearReporte(input: CrearReporteInput): Promise<Reporte> {
   const { data, error } = await supabaseAdmin
@@ -121,7 +123,7 @@ export async function obtenerReportesPorObra(
 ): Promise<ReporteConCreador[]> {
   const { data, error } = await supabaseAdmin
     .from('reportes_diarios')
-    .select(`${COLUMNS}, usuarios (correo)`)
+    .select(`${COLUMNS}, usuarios!reportes_diarios_id_creador_fkey (correo)`)
     .eq('id_obra', idObra)
     .order('created_at', { ascending: false });
 
@@ -212,10 +214,15 @@ export async function actualizarReporte(
 export async function actualizarEstadoReporte(
   idReporte: string,
   estado: string,
+  extra?: { reabierto_por?: string | null; reabierto_at?: string | null },
 ): Promise<Reporte> {
+  const payload: Record<string, unknown> = { estado };
+  if (extra && 'reabierto_por' in extra) payload.reabierto_por = extra.reabierto_por;
+  if (extra && 'reabierto_at' in extra) payload.reabierto_at = extra.reabierto_at;
+
   const { data, error } = await supabaseAdmin
     .from('reportes_diarios')
-    .update({ estado })
+    .update(payload)
     .eq('id_reporte', idReporte)
     .select(COLUMNS)
     .single();
