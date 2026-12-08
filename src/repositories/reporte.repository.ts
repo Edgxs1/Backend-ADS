@@ -12,6 +12,7 @@ export interface Reporte {
   id_creador: string;
   estado: string;
   created_at: string;
+  fecha_reporte: string;
   condicionantes: JsonObject[] | null;
   problematica: JsonObject[] | null;
   interferencias: JsonObject[] | null;
@@ -41,6 +42,7 @@ export interface ReporteConCreador extends Reporte {
 export interface CrearReporteInput {
   id_obra: string;
   id_creador: string;
+  fecha_reporte: string;
   actividades_realizadas?: string | null;
   notas_relevantes?: string | null;
   hora_lluvia?: number | null;
@@ -80,7 +82,7 @@ function extraerCorreo(
 }
 
 const COLUMNS =
-  'id_reporte, id_obra, id_creador, estado, created_at, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion, reabierto_por, reabierto_at';
+  'id_reporte, id_obra, id_creador, estado, created_at, fecha_reporte, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion, reabierto_por, reabierto_at';
 
 export async function crearReporte(input: CrearReporteInput): Promise<Reporte> {
   const { data, error } = await supabaseAdmin
@@ -88,6 +90,7 @@ export async function crearReporte(input: CrearReporteInput): Promise<Reporte> {
     .insert({
       id_obra: input.id_obra,
       id_creador: input.id_creador,
+      fecha_reporte: input.fecha_reporte,
       actividades_realizadas: input.actividades_realizadas ?? null,
       notas_relevantes: input.notas_relevantes ?? null,
       hora_lluvia: input.hora_lluvia ?? null,
@@ -125,6 +128,7 @@ export async function obtenerReportesPorObra(
     .from('reportes_diarios')
     .select(`${COLUMNS}, usuarios!reportes_diarios_id_creador_fkey (correo)`)
     .eq('id_obra', idObra)
+    .order('fecha_reporte', { ascending: false })
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -152,6 +156,7 @@ export async function obtenerReportePorId(idReporte: string): Promise<Reporte | 
 }
 
 export interface ActualizarReporteInput {
+  fecha_reporte: string;
   actividades_realizadas?: string | null;
   notas_relevantes?: string | null;
   hora_lluvia?: number | null;
@@ -180,6 +185,7 @@ export async function actualizarReporte(
   const { data, error } = await supabaseAdmin
     .from('reportes_diarios')
     .update({
+      fecha_reporte: input.fecha_reporte,
       actividades_realizadas: input.actividades_realizadas ?? null,
       notas_relevantes: input.notas_relevantes ?? null,
       hora_lluvia: input.hora_lluvia ?? null,
@@ -232,4 +238,47 @@ export async function actualizarEstadoReporte(
   }
 
   return data as Reporte;
+}
+
+export async function obtenerReporteAnterior(idObra: string, fechaReporte: string, excluirIdReporte?: string): Promise<Reporte | null> {
+  let query = supabaseAdmin
+    .from('reportes_diarios')
+    .select(COLUMNS)
+    .eq('id_obra', idObra)
+    .lt('fecha_reporte', fechaReporte)
+    .order('fecha_reporte', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (excluirIdReporte) query = query.neq('id_reporte', excluirIdReporte);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new AppError(500, 'No se pudo obtener el reporte anterior');
+  return (data as Reporte | null) ?? null;
+}
+
+export async function obtenerReportePosterior(idObra: string, fechaReporte: string, excluirIdReporte?: string): Promise<Reporte | null> {
+  let query = supabaseAdmin
+    .from('reportes_diarios')
+    .select(COLUMNS)
+    .eq('id_obra', idObra)
+    .gt('fecha_reporte', fechaReporte)
+    .order('fecha_reporte', { ascending: true })
+    .order('created_at', { ascending: true })
+    .limit(1);
+  if (excluirIdReporte) query = query.neq('id_reporte', excluirIdReporte);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new AppError(500, 'No se pudo obtener el reporte posterior');
+  return (data as Reporte | null) ?? null;
+}
+
+export async function existeReporteEnFecha(idObra: string, fechaReporte: string, excluirIdReporte?: string): Promise<boolean> {
+  let query = supabaseAdmin
+    .from('reportes_diarios')
+    .select('id_reporte')
+    .eq('id_obra', idObra)
+    .eq('fecha_reporte', fechaReporte)
+    .limit(1);
+  if (excluirIdReporte) query = query.neq('id_reporte', excluirIdReporte);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new AppError(500, 'No se pudo validar la fecha del reporte');
+  return !!data;
 }
