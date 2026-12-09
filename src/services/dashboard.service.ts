@@ -8,6 +8,7 @@ import {
   listarCatalogoResumen,
   listarDetallesEstimacionesAprobadas,
   listarEstimacionesAprobadas,
+  listarUltimoReporteValidado,
   type ConceptoCatalogoResumen,
   type DetalleAprobadoResumen,
   type EstimacionAprobadaResumen,
@@ -332,15 +333,81 @@ export async function obtenerDashboardObra(
   const porcentajeFisicoMonetizado = limitarPorcentaje(avanceFisicoMonetizado);
   const porcentajeFinancieroCobrado =
     limitarPorcentaje(avanceFinancieroCobrado);
-  const desfaseMonto = redondear(montoFinancieroCobrado - montoFisicoMonetizado);
+  // Avance desde el último reporte diario validado (fuente primaria):
+  // avance_general (%) persistido y monetizado Σ(cant_acumulada × PU)
+  // cruzado contra catálogo por id_concepto y, de respaldo, por clave.
+  const ultimoValidado = await listarUltimoReporteValidado(idObra);
+  const avanceGeneralReporte = ultimoValidado?.avance_general ?? null;
+  let montoFisicoDesdeReporte = 0;
+
+  if (ultimoValidado?.conceptos_relevantes?.length) {
+    const precioPorId = new Map(
+      catalogo.map((concepto) => [concepto.id_concepto, concepto.precio_unitario]),
+    );
+    const precioPorClave = new Map(
+      catalogo
+        .filter((concepto) => concepto.clave)
+        .map((concepto) => [String(concepto.clave), concepto.precio_unitario]),
+    );
+
+    for (const crudo of ultimoValidado.conceptos_relevantes) {
+      const cantidadAcumulada = Number(
+        crudo['cantidad_acumulada'] ?? crudo['cantidad_total_estimado'] ?? 0,
+      );
+      if (!Number.isFinite(cantidadAcumulada) || cantidadAcumulada <= 0) {
+        continue;
+      }
+      const idConcepto = typeof crudo['id_concepto'] === 'string' ? crudo['id_concepto'] : '';
+      const claveConcepto = typeof crudo['clave'] === 'string' ? crudo['clave'].trim() : '';
+      const precio =
+        (idConcepto ? precioPorId.get(idConcepto) : undefined) ??
+        (claveConcepto ? precioPorClave.get(claveConcepto) : undefined) ??
+        0;
+      montoFisicoDesdeReporte += cantidadAcumulada * precio;
+    }
+    montoFisicoDesdeReporte = redondear(montoFisicoDesdeReporte);
+  }
+
+  const montoFisicoPersistido = ultimoValidado?.avance_fisico_monetizado ?? null;
+  let montoFisicoMonetizadoFinal = montoFisicoMonetizado;
+  let porcentajeFisicoFinal = porcentajeFisicoMonetizado;
+
+  if (montoFisicoDesdeReporte > 0) {
+    montoFisicoMonetizadoFinal = montoFisicoDesdeReporte;
+    porcentajeFisicoFinal =
+      importeContrato > 0
+        ? limitarPorcentaje((montoFisicoDesdeReporte / importeContrato) * 100)
+        : porcentajeFisicoMonetizado;
+  } else if (montoFisicoPersistido !== null && montoFisicoPersistido > 0) {
+    montoFisicoMonetizadoFinal = redondear(montoFisicoPersistido);
+    porcentajeFisicoFinal =
+      importeContrato > 0
+        ? limitarPorcentaje((montoFisicoPersistido / importeContrato) * 100)
+        : porcentajeFisicoMonetizado;
+  } else if (
+    avanceGeneralReporte !== null &&
+    avanceGeneralReporte > 0 &&
+    importeContrato > 0
+  ) {
+    montoFisicoMonetizadoFinal = redondear((avanceGeneralReporte / 100) * importeContrato);
+    porcentajeFisicoFinal = limitarPorcentaje(avanceGeneralReporte);
+  }
+
+  const avanceGeneralFinal =
+    avanceGeneralReporte !== null
+      ? limitarPorcentaje(avanceGeneralReporte)
+      : limitarPorcentaje(avanceFisicoReal.porcentaje);
+
+  const desfaseMonto = redondear(montoFinancieroCobrado - montoFisicoMonetizadoFinal);
   const desfasePp = redondear(
-    porcentajeFinancieroCobrado - porcentajeFisicoMonetizado,
+    porcentajeFinancieroCobrado - porcentajeFisicoFinal,
   );
 
   return {
+    avance_general: avanceGeneralFinal,
     avance_fisico_monetizado: {
-      monto: montoFisicoMonetizado,
-      porcentaje: porcentajeFisicoMonetizado,
+      monto: montoFisicoMonetizadoFinal,
+      porcentaje: porcentajeFisicoFinal,
     },
     avance_financiero_cobrado: {
       monto: montoFinancieroCobrado,
@@ -350,7 +417,7 @@ export async function obtenerDashboardObra(
       monto: desfaseMonto,
       pp: desfasePp,
     },
-    avance_fisico_real: limitarPorcentaje(avanceFisicoReal.porcentaje),
+    avance_fisico_real: avanceGeneralFinal,
     avance_fisico_programado: programado,
     avance_financiero_real: limitarPorcentaje(avanceFinancieroReal),
     avance_financiero_programado: programado,
@@ -359,9 +426,7 @@ export async function obtenerDashboardObra(
       limitarPorcentaje(avanceFinancieroReal),
     importe_contrato: redondear(importeContrato),
     importe_ejecutado: redondear(importeEjecutado),
-    importe_fisico_monetizado: tieneMonetizado
-      ? redondear(importeFisicoMonetizado)
-      : avanceFisicoReal.importe,
+    importe_fisico_monetizado: montoFisicoMonetizadoFinal,
     fecha_corte: fechaCorte(hoy),
     recursos_financieros: {
       pagado: redondear(importePagado),

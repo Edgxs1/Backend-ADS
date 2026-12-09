@@ -37,6 +37,7 @@ const desfaseMontoPpSchema = z.object({
 });
 
 export const dashboardIndicadoresSchema = z.object({
+  avance_general: porcentajeSchema,
   avance_fisico_real: porcentajeSchema,
   avance_fisico_programado: porcentajeSchema,
   avance_financiero_real: porcentajeSchema,

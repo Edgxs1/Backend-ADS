@@ -4,9 +4,20 @@ import { ESTADO_APROBADA } from './estimacion.repository.js';
 
 export interface ConceptoCatalogoResumen {
   id_concepto: string;
+  clave: string | null;
   cantidad: number;
   precio_unitario: number;
   importe_total: number | null;
+}
+
+export interface ReporteValidadoResumen {
+  id_reporte: string;
+  fecha_reporte: string;
+  created_at: string;
+  estado: string;
+  avance_general: number | null;
+  avance_fisico_monetizado: number | null;
+  conceptos_relevantes: Array<Record<string, unknown>> | null;
 }
 
 export interface EstimacionAprobadaResumen {
@@ -42,7 +53,7 @@ export async function listarCatalogoResumen(
 ): Promise<ConceptoCatalogoResumen[]> {
   const { data, error } = await supabaseAdmin
     .from('catalogos')
-    .select('id_concepto, cantidad, precio_unitario, importe_total')
+    .select('id_concepto, clave, cantidad, precio_unitario, importe_total')
     .eq('id_obra', idObra);
 
   if (error) {
@@ -51,6 +62,8 @@ export async function listarCatalogoResumen(
 
   return (data ?? []).map((row) => ({
     id_concepto: String(row.id_concepto),
+    clave:
+      row.clave === null || row.clave === undefined ? null : String(row.clave),
     cantidad: numero(row.cantidad),
     precio_unitario: numero(row.precio_unitario),
     importe_total:
@@ -159,4 +172,49 @@ export async function listarDetallesEstimacionesAprobadas(
         ? null
         : numero(row.avance_financiero_cobrado),
   }));
+}
+
+export async function listarUltimoReporteValidado(
+  idObra: string,
+): Promise<ReporteValidadoResumen | null> {
+  const { data, error } = await supabaseAdmin
+    .from('reportes_diarios')
+    .select(
+      'id_reporte, fecha_reporte, created_at, estado, avance_general, avance_fisico_monetizado, conceptos_relevantes',
+    )
+    .eq('id_obra', idObra)
+    .order('fecha_reporte', { ascending: false })
+    .order('created_at', { ascending: false })
+    .limit(20);
+
+  if (error) {
+    throw new AppError(500, 'No se pudo obtener el último reporte validado');
+  }
+
+  const validado = (data ?? []).find(
+    (row) => String(row.estado ?? '').trim().toLowerCase() === 'validado',
+  );
+
+  if (!validado) {
+    return null;
+  }
+
+  return {
+    id_reporte: String(validado.id_reporte),
+    fecha_reporte: String(validado.fecha_reporte),
+    created_at: String(validado.created_at),
+    estado: String(validado.estado),
+    avance_general:
+      validado.avance_general === null || validado.avance_general === undefined
+        ? null
+        : numero(validado.avance_general),
+    avance_fisico_monetizado:
+      validado.avance_fisico_monetizado === null ||
+      validado.avance_fisico_monetizado === undefined
+        ? null
+        : numero(validado.avance_fisico_monetizado),
+    conceptos_relevantes: Array.isArray(validado.conceptos_relevantes)
+      ? (validado.conceptos_relevantes as Array<Record<string, unknown>>)
+      : null,
+  };
 }

@@ -479,6 +479,75 @@ export async function listarReportesPorObra(
   return obtenerReportesRepo(idObra);
 }
 
+function redondear2(valor: number): number {
+  return Number(valor.toFixed(2));
+}
+
+async function calcularAvanceFisicoMonetizadoReporte(
+  idObra: string,
+  conceptosRelevantes: Json[] | null,
+): Promise<number> {
+  if (!conceptosRelevantes || conceptosRelevantes.length === 0) {
+    return 0;
+  }
+
+  const { data: catalogo, error } = await supabaseAdmin
+    .from('catalogos')
+    .select('id_concepto, clave, precio_unitario')
+    .eq('id_obra', idObra);
+
+  if (error) {
+    throw new AppError(500, 'No se pudieron obtener los precios del catálogo');
+  }
+
+  const precioPorId = new Map<string, number>();
+  const precioPorClave = new Map<string, number>();
+  for (const fila of catalogo ?? []) {
+    const precio = Number(fila.precio_unitario ?? 0);
+    precioPorId.set(String(fila.id_concepto), precio);
+    if (fila.clave) {
+      precioPorClave.set(String(fila.clave).trim(), precio);
+    }
+  }
+
+  let total = 0;
+  for (const crudo of conceptosRelevantes) {
+    const cantidadAcumulada = Number(
+      crudo['cantidad_acumulada'] ?? crudo['cantidad_total_estimado'] ?? 0,
+    );
+    if (!Number.isFinite(cantidadAcumulada) || cantidadAcumulada <= 0) {
+      continue;
+    }
+    const idConcepto = typeof crudo['id_concepto'] === 'string' ? crudo['id_concepto'] : '';
+    const clave = typeof crudo['clave'] === 'string' ? crudo['clave'].trim() : '';
+    const precio =
+      (idConcepto ? precioPorId.get(idConcepto) : undefined) ??
+      (clave ? precioPorClave.get(clave) : undefined) ??
+      0;
+    total += cantidadAcumulada * precio;
+  }
+
+  return redondear2(total);
+}
+
+async function sincronizarAvanceObra(
+  idObra: string,
+  avanceGeneral: number | null,
+  avanceFisicoMonetizado: number | null,
+): Promise<void> {
+  const { error } = await supabaseAdmin
+    .from('obras')
+    .update({
+      avance_general: avanceGeneral,
+      avance_fisico_monetizado: avanceFisicoMonetizado,
+    })
+    .eq('id_obra', idObra);
+
+  if (error) {
+    throw new AppError(500, 'No se pudo sincronizar el avance de la obra');
+  }
+}
+
 export async function cambiarEstadoReporte(
   idObra: string,
   idReporte: string,
@@ -520,12 +589,38 @@ export async function cambiarEstadoReporte(
       throw new AppError(409, 'Solo se puede reabrir un reporte que esté validado');
     }
 
-    return actualizarEstadoRepo(idReporte, ESTADO_POR_REVISAR, {
+    const reabierto = await actualizarEstadoRepo(idReporte, ESTADO_POR_REVISAR, {
       reabierto_por: idUsuario,
       reabierto_at: new Date().toISOString(),
       sello_validacion: null,
       metadatos_firma_validacion: null,
+      avance_fisico_monetizado: null,
     });
+
+    const { data: previoValidado } = await supabaseAdmin
+      .from('reportes_diarios')
+      .select('avance_general, avance_fisico_monetizado')
+      .eq('id_obra', idObra)
+      .ilike('estado', 'validado')
+      .neq('id_reporte', idReporte)
+      .order('fecha_reporte', { ascending: false })
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    await sincronizarAvanceObra(
+      idObra,
+      previoValidado?.avance_general === null ||
+        previoValidado?.avance_general === undefined
+        ? 0
+        : Number(previoValidado.avance_general),
+      previoValidado?.avance_fisico_monetizado === null ||
+        previoValidado?.avance_fisico_monetizado === undefined
+        ? 0
+        : Number(previoValidado.avance_fisico_monetizado),
+    );
+
+    return reabierto;
   }
 
   // Validación (Residente): sello externo fail-closed vía firma-service.
@@ -548,9 +643,15 @@ export async function cambiarEstadoReporte(
     sello_previo: previo,
   });
 
-  return actualizarEstadoRepo(idReporte, ESTADO_VALIDADO, {
+  const avanceFisicoMonetizado = await calcularAvanceFisicoMonetizadoReporte(
+    idObra,
+    (reporte.conceptos_relevantes ?? []) as Json[],
+  );
+
+  const actualizado = await actualizarEstadoRepo(idReporte, ESTADO_VALIDADO, {
     reabierto_por: null,
     reabierto_at: null,
+    avance_fisico_monetizado: avanceFisicoMonetizado,
     sello_validacion: resultado.sello_digital,
     metadatos_firma_validacion: {
       sello_digital: resultado.sello_digital,
@@ -565,4 +666,14 @@ export async function cambiarEstadoReporte(
       firmante: { id_usuario: idUsuario, nombre: nombreFirmante, rol },
     },
   });
+
+  await sincronizarAvanceObra(
+    idObra,
+    reporte.avance_general === null || reporte.avance_general === undefined
+      ? 0
+      : Number(reporte.avance_general),
+    avanceFisicoMonetizado,
+  );
+
+  return actualizado;
 }

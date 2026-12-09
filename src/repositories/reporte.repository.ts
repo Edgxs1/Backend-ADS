@@ -33,6 +33,7 @@ export interface Reporte {
   fecha_estimada_conclusion: string | null;
   reabierto_por: string | null;
   sello_validacion: string | null;
+  avance_fisico_monetizado: number | null;
   metadatos_firma_validacion: Record<string, unknown> | null;
   reabierto_at: string | null;
 }
@@ -84,7 +85,7 @@ function extraerCorreo(
 }
 
 const COLUMNS =
-  'id_reporte, id_obra, id_creador, estado, created_at, fecha_reporte, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion, reabierto_por, reabierto_at, sello_validacion, metadatos_firma_validacion';
+  'id_reporte, id_obra, id_creador, estado, created_at, fecha_reporte, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion, reabierto_por, reabierto_at, sello_validacion, metadatos_firma_validacion, avance_fisico_monetizado';
 
 export async function crearReporte(input: CrearReporteInput): Promise<Reporte> {
   const { data, error } = await supabaseAdmin
@@ -227,6 +228,7 @@ export async function actualizarEstadoReporte(
     reabierto_at?: string | null;
     sello_validacion?: string | null;
     metadatos_firma_validacion?: Record<string, unknown> | null;
+    avance_fisico_monetizado?: number | null;
   },
 ): Promise<Reporte> {
   const payload: Record<string, unknown> = { estado };
@@ -235,6 +237,9 @@ export async function actualizarEstadoReporte(
   if (extra && 'sello_validacion' in extra) payload.sello_validacion = extra.sello_validacion;
   if (extra && 'metadatos_firma_validacion' in extra) {
     payload.metadatos_firma_validacion = extra.metadatos_firma_validacion;
+  }
+  if (extra && 'avance_fisico_monetizado' in extra) {
+    payload.avance_fisico_monetizado = extra.avance_fisico_monetizado;
   }
 
   const { data, error } = await supabaseAdmin

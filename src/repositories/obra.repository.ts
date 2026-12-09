@@ -8,6 +8,8 @@ export interface Obra {
   tipo_edificacion: string | null;
   num_habitaciones: number | null;
   activo: boolean;
+  avance_general: number | null;
+  avance_fisico_monetizado: number | null;
   created_at: string;
 }
 
@@ -17,7 +19,8 @@ export interface CrearObraInput {
   num_habitaciones?: number | undefined;
 }
 
-const COLUMNS = 'id_obra, nombre, tipo_edificacion, num_habitaciones, activo, created_at';
+const COLUMNS =
+  'id_obra, nombre, tipo_edificacion, num_habitaciones, activo, avance_general, avance_fisico_monetizado, created_at';
 
 export async function crearObra(input: CrearObraInput): Promise<Obra> {
   const { data, error } = await supabaseAdmin
