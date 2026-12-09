@@ -32,6 +32,8 @@ export interface Reporte {
   avance_general: number | null;
   fecha_estimada_conclusion: string | null;
   reabierto_por: string | null;
+  sello_validacion: string | null;
+  metadatos_firma_validacion: Record<string, unknown> | null;
   reabierto_at: string | null;
 }
 
@@ -82,7 +84,7 @@ function extraerCorreo(
 }
 
 const COLUMNS =
-  'id_reporte, id_obra, id_creador, estado, created_at, fecha_reporte, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion, reabierto_por, reabierto_at';
+  'id_reporte, id_obra, id_creador, estado, created_at, fecha_reporte, condicionantes, problematica, interferencias, conceptos_relevantes, recursos_utilizados, actividades_realizadas, notas_relevantes, estado_tiempo, hora_lluvia, tipo_dia, senalamiento_preventivo, equipo_proteccion, suministro_materiales, estado_personal, estado_maquinaria, estado_equipo, avance_general, fecha_estimada_conclusion, reabierto_por, reabierto_at, sello_validacion, metadatos_firma_validacion';
 
 export async function crearReporte(input: CrearReporteInput): Promise<Reporte> {
   const { data, error } = await supabaseAdmin
@@ -220,11 +222,20 @@ export async function actualizarReporte(
 export async function actualizarEstadoReporte(
   idReporte: string,
   estado: string,
-  extra?: { reabierto_por?: string | null; reabierto_at?: string | null },
+  extra?: {
+    reabierto_por?: string | null;
+    reabierto_at?: string | null;
+    sello_validacion?: string | null;
+    metadatos_firma_validacion?: Record<string, unknown> | null;
+  },
 ): Promise<Reporte> {
   const payload: Record<string, unknown> = { estado };
   if (extra && 'reabierto_por' in extra) payload.reabierto_por = extra.reabierto_por;
   if (extra && 'reabierto_at' in extra) payload.reabierto_at = extra.reabierto_at;
+  if (extra && 'sello_validacion' in extra) payload.sello_validacion = extra.sello_validacion;
+  if (extra && 'metadatos_firma_validacion' in extra) {
+    payload.metadatos_firma_validacion = extra.metadatos_firma_validacion;
+  }
 
   const { data, error } = await supabaseAdmin
     .from('reportes_diarios')

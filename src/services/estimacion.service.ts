@@ -34,7 +34,7 @@ import {
 import { findUsuarioPorId } from '../repositories/usuarios.repository.js';
 import { createAnonClient } from '../config/supabase.js';
 import { AppError } from '../shared/errors/AppError.js';
-import { generarPaqueteFirmas } from '../shared/crypto/firma.js';
+import { solicitarSelloDigital } from './firma-externa.service.js';
 import { diaActualEnMexico } from '../shared/utils/fecha.js';
 import { verificarAccesoObra as exigirAccesoObra } from '../shared/security/acceso-obra.js';
 import { aCentavos, aplicarPorcentaje, deCentavos } from '../shared/utils/money.js';
@@ -1053,6 +1053,70 @@ async function verificarPasswordUsuario(
  * - Administrador: cambio libre de estatus (RF3.9), sin alterar montos.
  * Al aprobar se generan y persisten las tres firmas hash (RF3.12.7).
  */
+
+const ROLES_FIRMA_ESTIMACION = [
+  { rol: 'Superintendente', clave: 'superintendente', columna: 'firma_superintendente' },
+  { rol: 'Supervisor', clave: 'supervisor', columna: 'firma_supervisor' },
+  { rol: 'Residente', clave: 'residente', columna: 'firma_residente' },
+] as const;
+
+/**
+ * Autoriza una estimación sellando en cadena con firma-service
+ * (Superintendente -> Supervisor -> Residente). Fail-closed: si el
+ * servicio externo falla (502) no se guarda ninguna firma local.
+ */
+async function autorizarConFirmaExterna(
+  estimacion: Estimacion,
+  idUsuario: string | null,
+): Promise<Estimacion> {
+  const usuario = idUsuario ? await findUsuarioPorId(idUsuario) : null;
+  const nombreBase = usuario?.correo ?? 'Administrador';
+
+  const firmas: Record<string, string> = {};
+  const metadatosFirmas: Record<string, unknown> = {};
+  let selloPrevio: string | null = null;
+
+  for (const { rol, clave, columna } of ROLES_FIRMA_ESTIMACION) {
+    const resultado = await solicitarSelloDigital({
+      tipo_documento: 'ESTIMACION',
+      id_obra: estimacion.id_obra,
+      id_documento: estimacion.id_estimacion,
+      firmante: { id_usuario: idUsuario ?? 'administrador', nombre: nombreBase, rol },
+      datos_documento: {
+        folio: estimacion.folio,
+        tipo: estimacion.tipo,
+        importe_estimacion_actual: estimacion.importe_estimacion_actual,
+      },
+      sello_previo: selloPrevio,
+    });
+
+    firmas[columna] = resultado.sello_digital;
+    metadatosFirmas[clave] = {
+      sello_digital: resultado.sello_digital,
+      cadena_original: resultado.cadena_original,
+      no_certificado: resultado.no_certificado,
+      timestamp_sellado: resultado.timestamp_sellado,
+      hash_contenido: resultado.hash_contenido,
+      algoritmo: resultado.algoritmo,
+      id_usuario: idUsuario ?? 'administrador',
+      nombre: nombreBase,
+      rol,
+      firmante: { id_usuario: idUsuario ?? 'administrador', nombre: nombreBase, rol },
+    };
+    selloPrevio = resultado.sello_digital;
+  }
+
+  return autorizarConFirmasRepo(
+    estimacion.id_estimacion,
+    firmas as {
+      firma_superintendente: string;
+      firma_supervisor: string;
+      firma_residente: string;
+    },
+    metadatosFirmas,
+  );
+}
+
 export async function cambiarEstadoEstimacion(
   idObra: string,
   idEstimacion: string,
@@ -1103,12 +1167,7 @@ export async function cambiarEstadoEstimacion(
       await verificarPasswordUsuario(idUsuario, password);
     }
 
-    const firmas = generarPaqueteFirmas({
-      folio: estimacion.folio,
-      idEstimacion: estimacion.id_estimacion,
-    });
-
-    return autorizarConFirmasRepo(idEstimacion, firmas);
+    return autorizarConFirmaExterna(estimacion, idUsuario);
   }
 
   return actualizarEstadoRepo(idEstimacion, nuevoEstado);
@@ -1200,12 +1259,7 @@ export async function corregirEstatusEstimacion(
   }
 
   if (estado === ESTADO_APROBADA) {
-    const firmas = generarPaqueteFirmas({
-      folio: estimacion.folio,
-      idEstimacion: estimacion.id_estimacion,
-    });
-
-    return autorizarConFirmasRepo(idEstimacion, firmas);
+    return autorizarConFirmaExterna(estimacion, null);
   }
 
   // F43-02: limpieza granular de firmas al revertir estatus

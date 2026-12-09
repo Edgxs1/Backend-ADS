@@ -5,7 +5,11 @@ import {
   TIPOS_CON_TOPES_25,
 } from '../schemas/estimacion.schemas.js';
 import { aCentavos, aplicarPorcentaje, deCentavos } from '../shared/utils/money.js';
-import type { FirmasEstimacion } from '../shared/crypto/firma.js';
+export interface FirmasEstimacion {
+  firma_superintendente: string;
+  firma_supervisor: string;
+  firma_residente: string;
+}
 import type {
   ConceptoEstimacionDto,
   CrearEstimacionDto,
@@ -798,10 +802,15 @@ export async function actualizarEstadoConLimpiezaFirmas(
 export async function autorizarEstimacionConFirmas(
   idEstimacion: string,
   firmas: FirmasEstimacion,
+  metadatosFirmas?: Record<string, unknown> | null,
 ): Promise<Estimacion> {
+  const payload: Record<string, unknown> = { estado: ESTADO_APROBADA, ...firmas };
+  if (metadatosFirmas !== undefined) {
+    payload.metadatos_firmas = metadatosFirmas;
+  }
   const { data, error } = await supabaseAdmin
     .from('estimaciones')
-    .update({ estado: ESTADO_APROBADA, ...firmas })
+    .update(payload)
     .eq('id_estimacion', idEstimacion)
     .select(COLUMNS)
     .single();

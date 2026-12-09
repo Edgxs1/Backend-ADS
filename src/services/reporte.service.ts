@@ -19,6 +19,7 @@ import { AppError } from '../shared/errors/AppError.js';
 import { ROL_BY_ID } from '../shared/types/roles.js';
 import type { Rol } from '../shared/types/roles.js';
 import { verificarRegistroDeObraAsignada } from '../shared/security/acceso-obra.js';
+import { solicitarSelloDigital } from './firma-externa.service.js';
 import { validarTextoObra } from '../shared/validation/texto.js';
 import type {
   CambiarEstadoReporteDto,
@@ -517,11 +518,46 @@ export async function cambiarEstadoReporte(
     return actualizarEstadoRepo(idReporte, ESTADO_POR_REVISAR, {
       reabierto_por: idUsuario,
       reabierto_at: new Date().toISOString(),
+      sello_validacion: null,
+      metadatos_firma_validacion: null,
     });
   }
+
+  // Validación (Residente): sello externo fail-closed vía firma-service.
+  const usuario = await findUsuarioPorId(idUsuario);
+  const nombreFirmante = usuario?.correo ?? idUsuario;
+  const previo =
+    reporte.sello_validacion &&
+    /^[a-f0-9]{64}$/.test(reporte.sello_validacion)
+      ? reporte.sello_validacion
+      : null;
+  const resultado = await solicitarSelloDigital({
+    tipo_documento: 'REPORTE_VALIDACION',
+    id_obra: reporte.id_obra,
+    id_documento: reporte.id_reporte,
+    firmante: { id_usuario: idUsuario, nombre: nombreFirmante, rol },
+    datos_documento: {
+      fecha_reporte: reporte.fecha_reporte,
+      avance_general: reporte.avance_general,
+    },
+    sello_previo: previo,
+  });
 
   return actualizarEstadoRepo(idReporte, ESTADO_VALIDADO, {
     reabierto_por: null,
     reabierto_at: null,
+    sello_validacion: resultado.sello_digital,
+    metadatos_firma_validacion: {
+      sello_digital: resultado.sello_digital,
+      cadena_original: resultado.cadena_original,
+      no_certificado: resultado.no_certificado,
+      timestamp_sellado: resultado.timestamp_sellado,
+      hash_contenido: resultado.hash_contenido,
+      algoritmo: resultado.algoritmo,
+      id_usuario: idUsuario,
+      nombre: nombreFirmante,
+      rol,
+      firmante: { id_usuario: idUsuario, nombre: nombreFirmante, rol },
+    },
   });
 }
