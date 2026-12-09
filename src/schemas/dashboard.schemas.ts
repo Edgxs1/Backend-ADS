@@ -26,13 +26,24 @@ export const recursosFinancierosSchema = z.object({
   retenciones: z.number().nonnegative(),
 });
 
+const avanceMontoPorcentajeSchema = z.object({
+  monto: z.number(),
+  porcentaje: porcentajeSchema,
+});
+
+const desfaseMontoPpSchema = z.object({
+  monto: z.number(),
+  pp: z.number(),
+});
+
 export const dashboardIndicadoresSchema = z.object({
   avance_fisico_real: porcentajeSchema,
   avance_fisico_programado: porcentajeSchema,
   avance_financiero_real: porcentajeSchema,
   avance_financiero_programado: porcentajeSchema,
-  avance_fisico_monetizado: porcentajeSchema,
-  avance_financiero_cobrado: porcentajeSchema,
+  avance_fisico_monetizado: avanceMontoPorcentajeSchema,
+  avance_financiero_cobrado: avanceMontoPorcentajeSchema,
+  desfase_fisico_financiero: desfaseMontoPpSchema,
   desfase_alerta: z.boolean(),
   importe_contrato: z.number().nonnegative(),
   importe_ejecutado: z.number().nonnegative(),

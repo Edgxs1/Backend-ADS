@@ -12,6 +12,8 @@ const envSchema = z.object({
   FIRMA_SALT: z
     .string()
     .min(32, 'FIRMA_SALT es obligatoria y debe tener al menos 32 caracteres'),
+  FIRMA_SERVICE_URL: z.url().default('http://localhost:4011'),
+  FIRMA_API_KEY: z.string().min(1, 'FIRMA_API_KEY es obligatoria'),
 });
 
 const result = envSchema.safeParse(process.env);

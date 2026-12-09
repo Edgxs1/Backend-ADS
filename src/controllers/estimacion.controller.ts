@@ -16,6 +16,7 @@ import {
   enviarEstimacion,
   listarEstimacionesPorObra,
   obtenerCaratulaOficial,
+  obtenerControlEstimaciones,
   rechazarEstimacion,
   registrarEstimacion,
 } from '../services/estimacion.service.js';
@@ -242,6 +243,29 @@ export async function caratula(req: Request, res: Response, next: NextFunction):
     );
 
     res.status(200).json({ success: true, data: oficial });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function controlEstimaciones(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const fechaRaw = req.query['fecha'];
+    const excludeRaw = req.query['excludeId'];
+    const fecha = Array.isArray(fechaRaw) ? fechaRaw[0] : fechaRaw;
+    const excludeId = Array.isArray(excludeRaw) ? excludeRaw[0] : excludeRaw;
+
+    const control = await obtenerControlEstimaciones(
+      requerirParam(req, 'id_obra'),
+      typeof fecha === 'string' && fecha ? fecha : undefined,
+      typeof excludeId === 'string' && excludeId ? excludeId : undefined,
+    );
+
+    res.status(200).json({ success: true, data: control });
   } catch (error) {
     next(error);
   }

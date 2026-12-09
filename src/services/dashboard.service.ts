@@ -323,13 +323,37 @@ export async function obtenerDashboardObra(
   const fin = aFecha(finVigente);
   const programado = porcentajeProgramado(inicio, fin, hoy);
 
+  const montoFisicoMonetizado = tieneMonetizado
+    ? redondear(importeFisicoMonetizado)
+    : avanceFisicoReal.importe;
+  const montoFinancieroCobrado = tieneCobrado
+    ? redondear(importeFinancieroCobrado)
+    : redondear(importeEjecutado);
+  const porcentajeFisicoMonetizado = limitarPorcentaje(avanceFisicoMonetizado);
+  const porcentajeFinancieroCobrado =
+    limitarPorcentaje(avanceFinancieroCobrado);
+  const desfaseMonto = redondear(montoFinancieroCobrado - montoFisicoMonetizado);
+  const desfasePp = redondear(
+    porcentajeFinancieroCobrado - porcentajeFisicoMonetizado,
+  );
+
   return {
+    avance_fisico_monetizado: {
+      monto: montoFisicoMonetizado,
+      porcentaje: porcentajeFisicoMonetizado,
+    },
+    avance_financiero_cobrado: {
+      monto: montoFinancieroCobrado,
+      porcentaje: porcentajeFinancieroCobrado,
+    },
+    desfase_fisico_financiero: {
+      monto: desfaseMonto,
+      pp: desfasePp,
+    },
     avance_fisico_real: limitarPorcentaje(avanceFisicoReal.porcentaje),
     avance_fisico_programado: programado,
     avance_financiero_real: limitarPorcentaje(avanceFinancieroReal),
     avance_financiero_programado: programado,
-    avance_fisico_monetizado: limitarPorcentaje(avanceFisicoMonetizado),
-    avance_financiero_cobrado: limitarPorcentaje(avanceFinancieroCobrado),
     desfase_alerta:
       limitarPorcentaje(avanceFisicoMonetizado) <
       limitarPorcentaje(avanceFinancieroReal),

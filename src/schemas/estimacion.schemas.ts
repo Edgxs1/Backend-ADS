@@ -134,6 +134,10 @@ export const crearEstimacionSchema = z
     conceptos: conceptosEstimacionSchema,
     amortizacion: z.number().nonnegative().optional(),
     retencion_manual: z.number().nonnegative().optional(),
+    retencion_sfp_porcentaje: z.number().nonnegative().max(100).optional(),
+    avance_fisico_monetizado: z.number().nonnegative().optional(),
+    avance_financiero_cobrado: z.number().nonnegative().optional(),
+    desfase_fisico_financiero: z.number().optional(),
   })
   .refine(
     (data) => data.periodo_fin >= data.periodo_inicio,
@@ -164,6 +168,16 @@ export const estimacionIdParamsSchema = z.object({
 
 export const correccionEstatusSchema = z.object({
   estado: z.enum(ESTADOS_ESTIMACION, 'Estado inválido'),
+  motivo: z.string().trim().min(10, 'El motivo debe tener al menos 10 caracteres').optional(),
+});
+
+export const controlEstimacionesQuerySchema = z.object({
+  fecha: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato de fecha inválido (YYYY-MM-DD)')
+    .optional(),
+  excludeId: z.uuid().optional(),
 });
 
 export const cambiarEstadoEstimacionSchema = z.object({
@@ -178,4 +192,5 @@ export type ConceptoEstimacionDto = z.infer<typeof conceptosEstimacionSchema>[nu
 export type TipoEstimacion = (typeof TIPOS_ESTIMACION)[number];
 export type EstadoEstimacion = (typeof ESTADOS_ESTIMACION)[number];
 export type CorreccionEstatusDto = z.infer<typeof correccionEstatusSchema>;
+export type ControlEstimacionesQueryDto = z.infer<typeof controlEstimacionesQuerySchema>;
 export type CambiarEstadoEstimacionDto = z.infer<typeof cambiarEstadoEstimacionSchema>;

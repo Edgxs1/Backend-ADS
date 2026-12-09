@@ -5,6 +5,7 @@ import {
   autorizar,
   cambiarEstado,
   caratula,
+  controlEstimaciones,
   correccionEstatus,
   crear,
   eliminar,
@@ -117,6 +118,14 @@ estimacionRouter.delete(
   validateParams(estimacionParamsSchema),
   roleMiddleware('Superintendente', { scope: 'obra' }),
   eliminar,
+);
+
+estimacionRouter.get(
+  '/:id_obra/estimaciones/control',
+  authMiddleware,
+  validateParams(estimacionObraParamsSchema),
+  roleMiddleware(...ROLES_OPERATIVOS, { scope: 'obra' }),
+  controlEstimaciones,
 );
 
 estimacionRouter.get(

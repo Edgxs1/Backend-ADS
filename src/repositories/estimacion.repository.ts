@@ -27,6 +27,24 @@ export const ESTADOS_TERMINALES: readonly EstadoEstimacion[] = [
 const TASA_IVA_ENTERA = 16;
 const TASA_RETENCION_INSPECCION_ENTERA = 5;
 
+export interface SnapshotAdenda {
+  folio: string;
+  fecha: string | null;
+  descripcion: string;
+  monto: number;
+}
+
+export interface SnapshotContrato {
+  numero_contrato: string;
+  nombre_contratista: string;
+  rfc_contratista: string;
+  lugar_obra: string;
+  monto_contrato_base: number;
+  adendas: SnapshotAdenda[];
+  monto_adendas_total: number;
+  monto_contrato_vigente: number;
+}
+
 export interface Estimacion {
   id_estimacion: string;
   id_obra: string;
@@ -50,6 +68,11 @@ export interface Estimacion {
   importe_retencion_atraso_programa: number | null;
   importe_neto_a_recibir: number | null;
   importe_contrato_snapshot: number | null;
+  snapshot_contrato: SnapshotContrato | null;
+  metadatos_firmas: Record<string, unknown> | null;
+  avance_fisico_monetizado: number | null;
+  avance_financiero_cobrado: number | null;
+  desfase_fisico_financiero: number | null;
   metadata_caratula: MetadataCaratulaDto | null;
   firma_superintendente: string | null;
   firma_supervisor: string | null;
@@ -73,6 +96,9 @@ export interface ConceptoEstimado {
   importe: number | null;
   avance_fisico_monetizado: number | null;
   avance_financiero_cobrado: number | null;
+  partida_clave_historico: string | null;
+  partida_nombre_historico: string | null;
+  partida_orden_historico: number | null;
 }
 
 export interface EstimacionDetalle extends Estimacion {
@@ -82,13 +108,14 @@ export interface EstimacionDetalle extends Estimacion {
 export interface CrearEstimacionInput extends CrearEstimacionDto {
   id_obra: string;
   importe_contrato_snapshot?: number | null;
+  snapshot_contrato?: SnapshotContrato | null;
 }
 
 const COLUMNS =
-  'id_estimacion, id_obra, id_anticipo, folio, fecha, tipo, estado, periodo_inicio, periodo_fin, importe_estimacion_actual, importe_acumulado_anterior, importe_acumulado_actual, porcentaje_anticipo_aplicado, importe_amortizacion_actual, importe_amortizado_acumulado_anterior, porcentaje_iva_aplicado, importe_iva, porcentaje_retencion_sfp, importe_retencion_sfp, importe_retencion_atraso_programa, importe_neto_a_recibir, importe_contrato_snapshot, metadata_caratula, firma_superintendente, firma_supervisor, firma_residente, created_at';
+  'id_estimacion, id_obra, id_anticipo, folio, fecha, tipo, estado, periodo_inicio, periodo_fin, importe_estimacion_actual, importe_acumulado_anterior, importe_acumulado_actual, porcentaje_anticipo_aplicado, importe_amortizacion_actual, importe_amortizado_acumulado_anterior, porcentaje_iva_aplicado, importe_iva, porcentaje_retencion_sfp, importe_retencion_sfp, importe_retencion_atraso_programa, importe_neto_a_recibir, importe_contrato_snapshot, snapshot_contrato, metadatos_firmas, avance_fisico_monetizado, avance_financiero_cobrado, desfase_fisico_financiero, metadata_caratula, firma_superintendente, firma_supervisor, firma_residente, created_at';
 
 const DETALLE_COLUMNS =
-  'id_detalle, id_estimacion, id_concepto, clave, descripcion, unidad_medida, cantidad_segun_proyecto, cantidad_hasta_estimacion_anterior, cantidad_de_esta_estimacion, cantidad_total_estimado, cantidad_por_ejecutar, precio_unitario_snapshot, importe, avance_fisico_monetizado, avance_financiero_cobrado';
+  'id_detalle, id_estimacion, id_concepto, clave, descripcion, unidad_medida, cantidad_segun_proyecto, cantidad_hasta_estimacion_anterior, cantidad_de_esta_estimacion, cantidad_total_estimado, cantidad_por_ejecutar, precio_unitario_snapshot, importe, avance_fisico_monetizado, avance_financiero_cobrado, partida_clave_historico, partida_nombre_historico, partida_orden_historico';
 
 /**
  * Genera un folio secuencial por obra con el formato EST-<n>.
@@ -115,6 +142,10 @@ export interface DatosCatalogo {
   clave: string | null;
   descripcion: string | null;
   unidad_medida: string | null;
+  id_partida: string | null;
+  partida_clave: string | null;
+  partida_descripcion: string | null;
+  partida_orden_historico: number | null;
 }
 
 export interface AcumuladosAnteriores {
@@ -211,7 +242,9 @@ export async function obtenerDatosCatalogo(
 ): Promise<Map<string, DatosCatalogo>> {
   const { data, error } = await supabaseAdmin
     .from('catalogos')
-    .select('id_concepto, tipo, precio_unitario, cantidad, clave, descripcion, unidad_medida')
+    .select(
+      'id_concepto, id_partida, tipo, precio_unitario, cantidad, clave, descripcion, unidad_medida, partidas (clave, descripcion)',
+    )
     .eq('id_obra', idObra)
     .in('id_concepto', idsConcepto);
 
@@ -219,9 +252,46 @@ export async function obtenerDatosCatalogo(
     throw new AppError(500, 'No se pudieron obtener los datos del catálogo');
   }
 
+  const { data: partidasData, error: errorPartidas } = await supabaseAdmin
+    .from('partidas')
+    .select('id_partida, clave, descripcion')
+    .eq('id_obra', idObra)
+    .order('clave', { ascending: true });
+
+  if (errorPartidas) {
+    throw new AppError(500, 'No se pudieron obtener las partidas');
+  }
+
+  const ordenPorPartida = new Map<string, number>();
+  const partidaPorId = new Map<
+    string,
+    { clave: string | null; descripcion: string | null }
+  >();
+
+  (partidasData ?? []).forEach((row, index) => {
+    const idPartida = String(row.id_partida);
+    ordenPorPartida.set(idPartida, index + 1);
+    partidaPorId.set(idPartida, {
+      clave: row.clave === null || row.clave === undefined ? null : String(row.clave),
+      descripcion:
+        row.descripcion === null || row.descripcion === undefined
+          ? null
+          : String(row.descripcion),
+    });
+  });
+
   const datos = new Map<string, DatosCatalogo>();
 
   for (const row of data ?? []) {
+    const idPartida =
+      row.id_partida === null || row.id_partida === undefined
+        ? null
+        : String(row.id_partida);
+    const partidaJoin = Array.isArray(row.partidas)
+      ? (row.partidas[0] ?? null)
+      : (row.partidas ?? null);
+    const partidaVigente = idPartida ? partidaPorId.get(idPartida) : undefined;
+
     datos.set(String(row.id_concepto), {
       tipo: String(row.tipo),
       precio_unitario: Number(row.precio_unitario),
@@ -235,6 +305,21 @@ export async function obtenerDatosCatalogo(
         row.unidad_medida === null || row.unidad_medida === undefined
           ? null
           : String(row.unidad_medida),
+      id_partida: idPartida,
+      partida_clave:
+        partidaVigente?.clave ??
+        (partidaJoin?.clave === null || partidaJoin?.clave === undefined
+          ? null
+          : String(partidaJoin.clave)),
+      partida_descripcion:
+        partidaVigente?.descripcion ??
+        (partidaJoin?.descripcion === null ||
+        partidaJoin?.descripcion === undefined
+          ? null
+          : String(partidaJoin.descripcion)),
+      partida_orden_historico: idPartida
+        ? (ordenPorPartida.get(idPartida) ?? null)
+        : null,
     });
   }
 
@@ -281,10 +366,17 @@ function calcularMontos(
   const amortizacionCentavos = aCentavos(input.amortizacion ?? 0);
   const baseIvaCentavos = Math.max(0, subtotalCentavos - amortizacionCentavos);
   const ivaCentavos = aplicarPorcentaje(baseIvaCentavos, TASA_IVA_ENTERA);
-  const retencionCentavos = Math.round(
-    (subtotalCentavos * TASA_RETENCION_INSPECCION_ENTERA) / 1000,
-  );
-  const retencionManualCentavos = aCentavos(input.retencion_manual ?? 0);
+  const retencionCentavos =
+    input.retencion_sfp_porcentaje !== undefined &&
+    input.retencion_sfp_porcentaje !== null
+      ? Math.round((subtotalCentavos * input.retencion_sfp_porcentaje) / 100)
+      : Math.round(
+          (subtotalCentavos * TASA_RETENCION_INSPECCION_ENTERA) / 1000,
+        );
+  const retencionManualCentavos =
+    input.retencion_manual && input.retencion_manual > 0
+      ? Math.round((subtotalCentavos * TASA_RETENCION_INSPECCION_ENTERA) / 1000)
+      : 0;
   const acumuladoAnteriorCentavos = aCentavos(
     acumulados.importe_acumulado_anterior,
   );
@@ -299,6 +391,13 @@ function calcularMontos(
     amortizacionCentavos -
     retencionManualCentavos;
 
+  if (netoCentavos < 0) {
+    throw new AppError(
+      400,
+      'RF44-04 - El neto a pagar no puede ser negativo (revisa amortización y retenciones)',
+    );
+  }
+
   return {
     importe_estimacion_actual: deCentavos(subtotalCentavos),
     importe_acumulado_anterior: deCentavos(acumuladoAnteriorCentavos),
@@ -308,13 +407,29 @@ function calcularMontos(
     importe_iva: deCentavos(ivaCentavos),
     porcentaje_iva_aplicado: TASA_IVA_ENTERA / 100,
     importe_retencion_sfp: deCentavos(retencionCentavos),
-    porcentaje_retencion_sfp: TASA_RETENCION_INSPECCION_ENTERA / 1000,
     importe_amortizacion_actual: deCentavos(amortizacionCentavos),
     importe_amortizado_acumulado_anterior: deCentavos(
       amortizadoAnteriorCentavos,
     ),
     importe_retencion_atraso_programa: deCentavos(retencionManualCentavos),
     importe_neto_a_recibir: deCentavos(netoCentavos),
+    porcentaje_retencion_sfp:
+      input.retencion_sfp_porcentaje !== undefined &&
+      input.retencion_sfp_porcentaje !== null
+        ? input.retencion_sfp_porcentaje / 100
+        : TASA_RETENCION_INSPECCION_ENTERA / 1000,
+    ...(input.avance_fisico_monetizado !== undefined &&
+    input.avance_fisico_monetizado !== null
+      ? { avance_fisico_monetizado: deCentavos(aCentavos(input.avance_fisico_monetizado)) }
+      : {}),
+    ...(input.avance_financiero_cobrado !== undefined &&
+    input.avance_financiero_cobrado !== null
+      ? { avance_financiero_cobrado: deCentavos(aCentavos(input.avance_financiero_cobrado)) }
+      : {}),
+    ...(input.desfase_fisico_financiero !== undefined &&
+    input.desfase_fisico_financiero !== null
+      ? { desfase_fisico_financiero: deCentavos(aCentavos(input.desfase_fisico_financiero)) }
+      : {}),
   };
 }
 
@@ -338,6 +453,7 @@ export async function crearEstimacion(
       periodo_inicio: input.periodo_inicio,
       periodo_fin: input.periodo_fin,
       importe_contrato_snapshot: input.importe_contrato_snapshot ?? null,
+      snapshot_contrato: input.snapshot_contrato ?? null,
       metadata_caratula: input.metadata_caratula ?? {},
     })
     .select(COLUMNS)
@@ -435,6 +551,7 @@ export async function actualizarEstimacion(
           periodo_fin: input.periodo_fin,
           importe_contrato_snapshot:
             input.importe_contrato_snapshot ?? null,
+          snapshot_contrato: input.snapshot_contrato ?? null,
           metadata_caratula: input.metadata_caratula ?? {},
           ...montos,
         })
@@ -552,6 +669,9 @@ async function insertarConceptos(
       importe,
       avance_fisico_monetizado: concepto.avance_fisico_monetizado ?? null,
       avance_financiero_cobrado: concepto.avance_financiero_cobrado ?? null,
+      partida_clave_historico: datos.partida_clave,
+      partida_nombre_historico: datos.partida_descripcion,
+      partida_orden_historico: datos.partida_orden_historico,
     };
   });
 
@@ -657,6 +777,24 @@ export async function actualizarEstadoEstimacion(
  * sola sentencia UPDATE (atómica): el estado y las firmas quedan
  * consistente o no se escribe nada.
  */
+export async function actualizarEstadoConLimpiezaFirmas(
+  idEstimacion: string,
+  payload: Record<string, unknown>,
+): Promise<Estimacion> {
+  const { data, error } = await supabaseAdmin
+    .from('estimaciones')
+    .update(payload)
+    .eq('id_estimacion', idEstimacion)
+    .select(COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new AppError(404, 'No se encontró la estimación para actualizar');
+  }
+
+  return data as Estimacion;
+}
+
 export async function autorizarEstimacionConFirmas(
   idEstimacion: string,
   firmas: FirmasEstimacion,

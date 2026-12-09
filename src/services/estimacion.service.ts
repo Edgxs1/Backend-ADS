@@ -7,6 +7,7 @@ import {
   crearEstimacion as crearEstimacionRepo,
   actualizarEstimacion as actualizarEstimacionRepo,
   actualizarEstadoEstimacion as actualizarEstadoRepo,
+  actualizarEstadoConLimpiezaFirmas as actualizarEstadoConLimpiezaRepo,
   autorizarEstimacionConFirmas as autorizarConFirmasRepo,
   calcularAcumuladosAnteriores,
   obtenerCantidadesCatalogo,
@@ -22,6 +23,7 @@ import type {
   CrearEstimacionInput,
   Estimacion,
   EstimacionDetalle,
+  SnapshotContrato,
 } from '../repositories/estimacion.repository.js';
 import { findAsignacionActiva } from '../repositories/asignaciones.repository.js';
 import {
@@ -38,7 +40,11 @@ import { verificarAccesoObra as exigirAccesoObra } from '../shared/security/acce
 import { aCentavos, aplicarPorcentaje, deCentavos } from '../shared/utils/money.js';
 import { ROL_BY_ID } from '../shared/types/roles.js';
 import type { Rol } from '../shared/types/roles.js';
-import { TIPOS_CON_TOPES_25 } from '../schemas/estimacion.schemas.js';
+import { obtenerCatalogosPorObra } from '../repositories/catalogo.repository.js';
+import {
+  ESTADOS_ESTIMACION,
+  TIPOS_CON_TOPES_25,
+} from '../schemas/estimacion.schemas.js';
 import type {
   ActualizarEstimacionDto,
   ConceptoEstimacionDto,
@@ -120,6 +126,7 @@ export interface RegistrarEstimacionInput {
   conceptos: ConceptoEstimacionDto[];
   amortizacion?: number | undefined;
   retencion_manual?: number | undefined;
+  retencion_sfp_porcentaje?: number | undefined;
 }
 
 /**
@@ -314,6 +321,288 @@ async function validarRegla25(
   }
 }
 
+
+
+export interface ControlEstimaciones {
+  fecha: string;
+  importe_contrato_base: number;
+  monto_adendas_total: number;
+  monto_contrato_vigente: number;
+  tope_25: number;
+  acumulado_tope_25: number;
+  disponible_tope_25: number;
+  avance_fisico_monetizado: { monto: number; porcentaje: number };
+  avance_financiero_cobrado: { monto: number; porcentaje: number };
+  desfase_fisico_financiero: { monto: number; pp: number };
+  saldos: Array<{
+    id_concepto: string;
+    clave: string | null;
+    descripcion: string | null;
+    cantidad_proyecto: number;
+    cantidad_anterior: number;
+    saldo_cantidad: number;
+    importe_anterior: number;
+    saldo_importe: number;
+  }>;
+}
+
+export async function obtenerControlEstimaciones(
+  idObra: string,
+  fechaSolicitada?: string,
+  excludeId?: string,
+): Promise<ControlEstimaciones> {
+  const fecha =
+    fechaSolicitada ??
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Mexico_City',
+    }).format(new Date());
+
+  const contrato = await obtenerContratoPorObra(idObra);
+  const adendas = contrato
+    ? await listarAdendasPorContrato(contrato.id_contrato)
+    : [];
+  const montoBase = contrato ? Number(contrato.importe_contrato) : 0;
+  const montoAdendasTotal = adendas.reduce(
+    (total, adenda) =>
+      adenda.tipo === 'Monto' && adenda.nuevo_monto !== null
+        ? total + adenda.nuevo_monto
+        : total,
+    0,
+  );
+  const montoVigente = sumarAdendasMonto(montoBase, adendas);
+  const tope25 = Number((montoVigente * PORCENTAJE_TOPE_ADICIONAL).toFixed(2));
+  const acumuladoTope = await obtenerImporteAdicionalComprometido(
+    idObra,
+    excludeId,
+  );
+
+  const [catalogos, estimaciones] = await Promise.all([
+    obtenerCatalogosPorObra(idObra, {
+      fecha_corte: fecha,
+      excluir_id_estimacion: excludeId,
+    }),
+    obtenerEstimacionesRepo(idObra),
+  ]);
+
+  const saldos = catalogos.map((concepto) => ({
+    id_concepto: concepto.id_concepto,
+    clave: concepto.clave ?? null,
+    descripcion: concepto.descripcion ?? null,
+    cantidad_proyecto: Number(concepto.cantidad ?? 0),
+    cantidad_anterior: Number(concepto.cantidad_anterior ?? 0),
+    saldo_cantidad: Number(concepto.saldo_cantidad ?? 0),
+    importe_anterior: Number(concepto.importe_anterior ?? 0),
+    saldo_importe: Number(
+      (
+        Number(concepto.importe_total ?? 0) -
+        Number(concepto.importe_anterior ?? 0)
+      ).toFixed(2),
+    ),
+  }));
+
+  const montoFisico = saldos.reduce(
+    (total, saldo) => total + saldo.importe_anterior,
+    0,
+  );
+  const montoFinanciero = estimaciones
+    .filter(
+      (estimacion) =>
+        estimacion.estado !== 'Rechazada' &&
+        estimacion.id_estimacion !== excludeId &&
+        Boolean(estimacion.fecha) &&
+        String(estimacion.fecha) <= fecha,
+    )
+    .reduce(
+      (total, estimacion) =>
+        total + Number(estimacion.importe_estimacion_actual ?? 0),
+      0,
+    );
+  const pct = (monto: number) =>
+    montoVigente > 0 ? Number(((monto / montoVigente) * 100).toFixed(2)) : 0;
+  const fisicoPct = pct(montoFisico);
+  const financieroPct = pct(montoFinanciero);
+
+  return {
+    fecha,
+    importe_contrato_base: Number(montoBase.toFixed(2)),
+    monto_adendas_total: Number(montoAdendasTotal.toFixed(2)),
+    monto_contrato_vigente: Number(montoVigente.toFixed(2)),
+    tope_25: tope25,
+    acumulado_tope_25: Number(acumuladoTope.toFixed(2)),
+    disponible_tope_25: Number((tope25 - acumuladoTope).toFixed(2)),
+    avance_fisico_monetizado: {
+      monto: Number(montoFisico.toFixed(2)),
+      porcentaje: fisicoPct,
+    },
+    avance_financiero_cobrado: {
+      monto: Number(montoFinanciero.toFixed(2)),
+      porcentaje: financieroPct,
+    },
+    desfase_fisico_financiero: {
+      monto: Number((montoFinanciero - montoFisico).toFixed(2)),
+      pp: Number((financieroPct - fisicoPct).toFixed(2)),
+    },
+    saldos,
+  };
+}
+
+
+async function calcularAvancesCabecera(
+  idObra: string,
+  fecha: string,
+  importeNuevo: number,
+  excluirIdEstimacion?: string,
+): Promise<{
+  avance_fisico_monetizado: number;
+  avance_financiero_cobrado: number;
+  desfase_fisico_financiero: number;
+}> {
+  const [acumulados, todas] = await Promise.all([
+    calcularAcumuladosAnteriores(idObra, fecha, excluirIdEstimacion),
+    obtenerEstimacionesRepo(idObra),
+  ]);
+  const fisico =
+    acumulados.importe_acumulado_anterior + importeNuevo;
+  const financiero =
+    todas
+      .filter(
+        (estimacion) =>
+          estimacion.estado !== 'Rechazada' &&
+          estimacion.id_estimacion !== excluirIdEstimacion &&
+          Boolean(estimacion.fecha) &&
+          String(estimacion.fecha) <= fecha,
+      )
+      .reduce(
+        (total, estimacion) =>
+          total + Number(estimacion.importe_estimacion_actual ?? 0),
+        0,
+      ) + importeNuevo;
+  return {
+    avance_fisico_monetizado: Number(fisico.toFixed(2)),
+    avance_financiero_cobrado: Number(financiero.toFixed(2)),
+    desfase_fisico_financiero: Number((financiero - fisico).toFixed(2)),
+  };
+}
+
+async function construirSnapshotContrato(
+  contrato: Awaited<ReturnType<typeof obtenerContratoPorObra>>,
+  importeContratoSnapshot: number | null,
+): Promise<SnapshotContrato | null> {
+  if (!contrato) {
+    return null;
+  }
+
+  const adendasDb = await listarAdendasPorContrato(contrato.id_contrato);
+  const montoAdendasTotal = adendasDb.reduce(
+    (total, adenda) =>
+      adenda.tipo === 'Monto' && adenda.nuevo_monto !== null
+        ? total + adenda.nuevo_monto
+        : total,
+    0,
+  );
+  const montoBase = importeContratoSnapshot ?? Number(contrato.importe_contrato);
+
+  return {
+    numero_contrato: contrato.numero_contrato,
+    nombre_contratista: contrato.contratista.razon_social,
+    rfc_contratista: contrato.contratista.rfc,
+    lugar_obra: contrato.lugar_obra,
+    monto_contrato_base: montoBase,
+    adendas: adendasDb.map((adenda) => ({
+      folio: adenda.id,
+      fecha: adenda.created_at ? adenda.created_at.slice(0, 10) : null,
+      descripcion:
+        adenda.tipo === 'Monto'
+          ? 'Adenda de monto'
+          : `Adenda de tiempo${adenda.nueva_fecha_termino ? ` hasta ${adenda.nueva_fecha_termino}` : ''}`,
+      monto: adenda.nuevo_monto ?? 0,
+    })),
+    monto_adendas_total: Number(montoAdendasTotal.toFixed(2)),
+    monto_contrato_vigente: sumarAdendasMonto(montoBase, adendasDb),
+  };
+}
+
+function numeroDesdeMetadata(valor: unknown): number | null {
+  if (typeof valor === 'number' && Number.isFinite(valor)) {
+    return valor;
+  }
+  if (typeof valor === 'string') {
+    const numero = Number(valor.replace(/[^0-9.-]/g, ''));
+    return Number.isFinite(numero) && numero > 0 ? numero : null;
+  }
+  return null;
+}
+
+/**
+ * F44-04: valida saldo de anticipo y neto >= 0 con la aritmética de
+ * calcularMontos; fuerza retención por atraso = 0.5% del subtotal.
+ */
+async function aplicarReglasFinancierasF4404(params: {
+  idObra: string;
+  fecha: string;
+  subtotal: number;
+  amortizacion?: number | undefined;
+  retencionManual?: number | undefined;
+  retencionSfpPorcentaje?: number | undefined;
+  anticipoTotal: number | null;
+  excluirIdEstimacion?: string;
+}): Promise<{ amortizacion: number; retencionManual: number }> {
+  const amortizacion = params.amortizacion ?? 0;
+  const subtotalCentavos = aCentavos(params.subtotal);
+  const amortizacionCentavos = aCentavos(amortizacion);
+
+  if (params.anticipoTotal !== null) {
+    const acumulados = await calcularAcumuladosAnteriores(
+      params.idObra,
+      params.fecha,
+      params.excluirIdEstimacion,
+    );
+    const saldoCentavos =
+      aCentavos(params.anticipoTotal) -
+      aCentavos(acumulados.importe_amortizado_acumulado_anterior);
+    if (amortizacionCentavos > saldoCentavos) {
+      throw new AppError(
+        400,
+        'RF44-04 - La amortización excede el saldo de anticipo por amortizar',
+      );
+    }
+  }
+
+  const baseIvaCentavos = Math.max(0, subtotalCentavos - amortizacionCentavos);
+  const ivaCentavos = aplicarPorcentaje(baseIvaCentavos, TASA_IVA_ENTERA);
+  const retencionSfpCentavos =
+    params.retencionSfpPorcentaje !== undefined &&
+    params.retencionSfpPorcentaje !== null
+      ? Math.round((subtotalCentavos * params.retencionSfpPorcentaje) / 100)
+      : Math.round(
+          (subtotalCentavos * TASA_RETENCION_INSPECCION_ENTERA) / 1000,
+        );
+  const retencionAtrasoCentavos =
+    params.retencionManual && params.retencionManual > 0
+      ? Math.round(
+          (subtotalCentavos * TASA_RETENCION_INSPECCION_ENTERA) / 1000,
+        )
+      : 0;
+  const netoCentavos =
+    subtotalCentavos +
+    ivaCentavos -
+    retencionSfpCentavos -
+    amortizacionCentavos -
+    retencionAtrasoCentavos;
+
+  if (netoCentavos < 0) {
+    throw new AppError(
+      400,
+      'RF44-04 - El neto a pagar no puede ser negativo (revisa amortización y retenciones)',
+    );
+  }
+
+  return {
+    amortizacion: deCentavos(amortizacionCentavos),
+    retencionManual: deCentavos(retencionAtrasoCentavos),
+  };
+}
+
 export async function registrarEstimacion(
   idObra: string,
   input: RegistrarEstimacionInput,
@@ -336,6 +625,16 @@ export async function registrarEstimacion(
     importeContratoSnapshot,
   );
 
+  const reglas = await aplicarReglasFinancierasF4404({
+    idObra,
+    fecha: input.fecha,
+    subtotal: importeNuevo,
+    amortizacion: input.amortizacion,
+    retencionManual: input.retencion_manual,
+    retencionSfpPorcentaje: input.retencion_sfp_porcentaje,
+    anticipoTotal: numeroDesdeMetadata(input.metadata_caratula?.anticipo_total),
+  });
+
   const payload: CrearEstimacionInput = {
     id_obra: idObra,
     tipo: input.tipo,
@@ -344,9 +643,15 @@ export async function registrarEstimacion(
     periodo_fin: input.periodo_fin,
     metadata_caratula: input.metadata_caratula,
     conceptos: input.conceptos,
-    amortizacion: input.amortizacion,
-    retencion_manual: input.retencion_manual,
+    amortizacion: reglas.amortizacion,
+    retencion_manual: reglas.retencionManual,
+    retencion_sfp_porcentaje: input.retencion_sfp_porcentaje,
     importe_contrato_snapshot: importeContratoSnapshot,
+    snapshot_contrato: await construirSnapshotContrato(
+      contrato,
+      importeContratoSnapshot,
+    ),
+    ...(await calcularAvancesCabecera(idObra, input.fecha, importeNuevo)),
   };
 
   return crearEstimacionRepo(payload);
@@ -483,6 +788,19 @@ export async function actualizarEstimacion(
     idEstimacion,
   );
 
+  const reglas = await aplicarReglasFinancierasF4404({
+    idObra,
+    fecha: input.fecha,
+    subtotal: importeNuevo,
+    amortizacion: input.amortizacion,
+    retencionManual: input.retencion_manual,
+    retencionSfpPorcentaje: input.retencion_sfp_porcentaje,
+    anticipoTotal:
+      numeroDesdeMetadata(input.metadata_caratula?.anticipo_total) ??
+      numeroDesdeMetadata(estimacion.metadata_caratula?.anticipo_total),
+    excluirIdEstimacion: idEstimacion,
+  });
+
   const metadataCaratula =
     input.metadata_caratula ??
     estimacion.metadata_caratula ??
@@ -496,9 +814,20 @@ export async function actualizarEstimacion(
     periodo_fin: input.periodo_fin,
     metadata_caratula: metadataCaratula,
     conceptos: input.conceptos,
-    amortizacion: input.amortizacion,
-    retencion_manual: input.retencion_manual,
+    amortizacion: reglas.amortizacion,
+    retencion_manual: reglas.retencionManual,
+    retencion_sfp_porcentaje: input.retencion_sfp_porcentaje,
     importe_contrato_snapshot: importeContratoSnapshot,
+    snapshot_contrato: await construirSnapshotContrato(
+      contrato,
+      importeContratoSnapshot,
+    ),
+    ...(await calcularAvancesCabecera(
+      idObra,
+      input.fecha,
+      importeNuevo,
+      idEstimacion,
+    )),
   };
 
   return actualizarEstimacionRepo(idEstimacion, payload);
@@ -877,6 +1206,57 @@ export async function corregirEstatusEstimacion(
     });
 
     return autorizarConFirmasRepo(idEstimacion, firmas);
+  }
+
+  // F43-02: limpieza granular de firmas al revertir estatus
+  const idxActual = ESTADOS_ESTIMACION.indexOf(
+    estimacion.estado as EstadoEstimacion,
+  );
+  const idxNuevo = ESTADOS_ESTIMACION.indexOf(estado);
+  const esRevertir =
+    idxActual >= 0 && idxNuevo >= 0 && idxNuevo < idxActual;
+
+  if (esRevertir) {
+    const metadatos = (estimacion.metadatos_firmas ?? {}) as Record<
+      string,
+      unknown
+    >;
+    let payload: Record<string, unknown>;
+
+    if (idxNuevo === 0 || idxNuevo === 3) {
+      payload = {
+        estado,
+        metadatos_firmas: {},
+        firma_superintendente: null,
+        firma_supervisor: null,
+        firma_residente: null,
+      };
+    } else if (idxNuevo === 1) {
+      payload = {
+        estado,
+        metadatos_firmas: {
+          superintendente: metadatos['superintendente'] ?? null,
+          supervisor: null,
+          residente: null,
+        },
+        firma_supervisor: null,
+        firma_residente: null,
+      };
+    } else if (idxNuevo === 2) {
+      payload = {
+        estado,
+        metadatos_firmas: {
+          superintendente: metadatos['superintendente'] ?? null,
+          supervisor: metadatos['supervisor'] ?? null,
+          residente: null,
+        },
+        firma_residente: null,
+      };
+    } else {
+      payload = { estado, metadatos_firmas: {} };
+    }
+
+    return actualizarEstadoConLimpiezaRepo(idEstimacion, payload);
   }
 
   return actualizarEstadoRepo(idEstimacion, estado);
