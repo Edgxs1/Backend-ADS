@@ -40,6 +40,7 @@ export interface UsuarioListado {
 export interface AsignacionConUsuario extends Asignacion {
   correo: string;
   id_rol: number | null;
+  activo: boolean;
 }
 
 export interface CrearAsignacionInput {
@@ -216,6 +217,8 @@ export async function listarAsignacionesPorObra(
       ...fila,
       correo: usuario?.correo ?? 'Usuario desconocido',
       id_rol: usuario?.id_rol ?? null,
+      activo:
+        fila.estado === ESTADO_ASIGNACION_ACTIVO && fila.fecha_fin === null,
     };
   });
 }

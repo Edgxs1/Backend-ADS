@@ -1,5 +1,8 @@
 import { supabaseAdmin } from '../config/supabase.js';
-import { ESTADO_ASIGNACION_ACTIVO } from '../shared/constants/asignaciones.js';
+import {
+  ESTADO_ASIGNACION_ACTIVO,
+  ESTADO_ASIGNACION_INACTIVO,
+} from '../shared/constants/asignaciones.js';
 import { AppError } from '../shared/errors/AppError.js';
 
 export interface AsignacionActiva {
@@ -10,11 +13,21 @@ export async function eliminarAsignacionesUsuarioObra(
   idUsuario: string,
   idObra: string,
 ): Promise<number> {
+  // RF1.4 - Borrado lógico: la asignación se cierra (INACTIVO + fecha_fin)
+  // conservando el historial de autoría del usuario en la obra.
   const { error, count } = await supabaseAdmin
     .from('asignaciones_obra')
-    .delete({ count: 'exact' })
+    .update(
+      {
+        estado: ESTADO_ASIGNACION_INACTIVO,
+        fecha_fin: new Date().toISOString(),
+      },
+      { count: 'exact' },
+    )
     .eq('id_usuario', idUsuario)
-    .eq('id_obra', idObra);
+    .eq('id_obra', idObra)
+    .eq('estado', ESTADO_ASIGNACION_ACTIVO)
+    .is('fecha_fin', null);
 
   if (error) {
     throw new AppError(500, 'No se pudo desvincular al usuario de la obra');
