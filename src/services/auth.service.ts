@@ -2,6 +2,10 @@ import { env } from '../config/env.js';
 import { createAnonClient, supabaseAdmin } from '../config/supabase.js';
 import { findUsuarioPorId } from '../repositories/usuarios.repository.js';
 import { AppError } from '../shared/errors/AppError.js';
+import {
+  lanzarErrorSupabase,
+  traducirErrorSupabase,
+} from '../utils/traducir-error-supabase.js';
 
 export interface SesionAutenticada {
   access_token: string;
@@ -19,7 +23,15 @@ export async function iniciarSesion(
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error || !data.session) {
-    throw new AppError(401, 'Credenciales inválidas');
+    // No revelar si el correo existe: credenciales genéricas en login.
+    const traducido = error ? traducirErrorSupabase(error) : null;
+    if (
+      traducido &&
+      traducido.mensaje !== 'No se encontró un usuario con los datos proporcionados.'
+    ) {
+      throw new AppError(traducido.estado, traducido.mensaje);
+    }
+    throw new AppError(401, 'Correo electrónico o contraseña incorrectos.');
   }
 
   const { session } = data;
@@ -51,7 +63,7 @@ export async function solicitarRestablecimiento(email: string): Promise<void> {
   });
 
   if (error) {
-    throw new AppError(400, 'No se pudo enviar el enlace de restablecimiento');
+    lanzarErrorSupabase(error);
   }
 }
 
@@ -64,6 +76,6 @@ export async function restablecerPassword(
   });
 
   if (error) {
-    throw new AppError(400, 'No se pudo restablecer la contraseña');
+    lanzarErrorSupabase(error);
   }
 }

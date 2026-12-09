@@ -3,6 +3,7 @@ import {
   findUsuarioPorId,
 } from '../repositories/usuarios.repository.js';
 import { AppError } from '../shared/errors/AppError.js';
+import { lanzarErrorSupabase } from '../utils/traducir-error-supabase.js';
 import { ROL_BY_ID } from '../shared/types/roles.js';
 import type { Rol } from '../shared/types/roles.js';
 import { supabaseAdmin } from '../config/supabase.js';
@@ -70,6 +71,6 @@ export async function cambiarContrasena(
   });
 
   if (error) {
-    throw new AppError(400, error.message);
+    lanzarErrorSupabase(error);
   }
 }

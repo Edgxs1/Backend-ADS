@@ -17,6 +17,7 @@ import type {
   ListarUsuariosQueryDto,
 } from '../schemas/admin.schemas.js';
 import { AppError } from '../shared/errors/AppError.js';
+import { lanzarErrorSupabase } from '../utils/traducir-error-supabase.js';
 import { ROL_BY_ID, ROL_ID } from '../shared/types/roles.js';
 import type { Rol } from '../shared/types/roles.js';
 
@@ -48,7 +49,10 @@ export async function crearUsuario(input: CrearUsuarioDto): Promise<UsuarioAdmin
   });
 
   if (error || !data.user) {
-    throw new AppError(400, error?.message ?? 'No se pudo crear el usuario');
+    if (error) {
+      lanzarErrorSupabase(error);
+    }
+    throw new AppError(400, 'No se pudo crear el usuario');
   }
 
   const publico: UsuarioPublico = await asegurarUsuarioPublico(
