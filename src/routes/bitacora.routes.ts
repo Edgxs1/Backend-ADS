@@ -42,7 +42,7 @@ bitacoraRouter.get(
   '/:id_obra/bitacora',
   authMiddleware,
   validateParams(bitacoraObraParamsSchema),
-  roleMiddleware('Administrador', ...ROLES_OPERATIVOS),
+  roleMiddleware('Administrador', 'Directivo', ...ROLES_OPERATIVOS),
   listar,
 );
 
