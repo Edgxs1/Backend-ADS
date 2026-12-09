@@ -81,6 +81,24 @@ export async function listarObrasAsignadas(idUsuario: string): Promise<Obra[]> {
   return (data ?? []) as Obra[];
 }
 
+export async function actualizarEstadoObra(
+  idObra: string,
+  activo: boolean,
+): Promise<Obra | null> {
+  const { data, error } = await supabaseAdmin
+    .from('obras')
+    .update({ activo })
+    .eq('id_obra', idObra)
+    .select(COLUMNS)
+    .maybeSingle();
+
+  if (error) {
+    throw new AppError(500, 'No se pudo actualizar el estado de la obra');
+  }
+
+  return (data as Obra | null) ?? null;
+}
+
 export async function desactivarObra(idObra: string): Promise<boolean> {
   const { data, error } = await supabaseAdmin
     .from('obras')

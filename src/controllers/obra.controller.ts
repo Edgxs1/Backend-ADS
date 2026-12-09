@@ -1,6 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { CrearObraDto } from '../schemas/obra.schemas.js';
+import type {
+  ActualizarEstadoObraDto,
+  CrearObraDto,
+} from '../schemas/obra.schemas.js';
 import {
+  actualizarEstadoObra,
   desasignarUsuarioDeObra,
   eliminarObra,
   obtenerObras,
@@ -41,6 +45,28 @@ export async function listarAsignadas(
 
     const obras = await obtenerObrasAsignadas(idUsuario);
     res.status(200).json({ success: true, data: obras });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function actualizarEstado(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const rawId = req.params['id'];
+    const idObra = Array.isArray(rawId) ? rawId[0] : rawId;
+
+    if (!idObra) {
+      throw new AppError(400, 'Falta el id de la obra');
+    }
+
+    const { activo } = req.body as ActualizarEstadoObraDto;
+    const obra = await actualizarEstadoObra(idObra, activo);
+
+    res.status(200).json({ success: true, data: obra });
   } catch (error) {
     next(error);
   }

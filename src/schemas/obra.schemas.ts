@@ -15,4 +15,28 @@ export const obraUsuarioParamsSchema = z.object({
   id_usuario: z.uuid(),
 });
 
+export const actualizarEstadoObraSchema = z
+  .object({
+    activo: z.boolean().optional(),
+    estado: z.string().trim().toLowerCase().optional(),
+  })
+  .transform((data, ctx) => {
+    if (data.activo !== undefined) {
+      return { activo: data.activo };
+    }
+    if (data.estado === 'activa') {
+      return { activo: true };
+    }
+    if (data.estado === 'inactiva') {
+      return { activo: false };
+    }
+    ctx.addIssue({
+      code: 'custom',
+      message: "Debes enviar { activo: boolean } o { estado: 'activa' | 'inactiva' }",
+      path: ['activo'],
+    });
+    return { activo: false };
+  });
+
 export type CrearObraDto = z.infer<typeof crearObraSchema>;
+export type ActualizarEstadoObraDto = z.infer<typeof actualizarEstadoObraSchema>;

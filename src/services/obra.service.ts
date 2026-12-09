@@ -1,5 +1,6 @@
 import { eliminarAsignacionesUsuarioObra } from '../repositories/asignaciones.repository.js';
 import {
+  actualizarEstadoObra as actualizarEstadoObraRepo,
   crearObra,
   desactivarObra,
   listarObras,
@@ -27,6 +28,19 @@ export async function obtenerObrasAsignadas(idUsuario: string): Promise<Obra[]> 
   }
 
   return listarObrasAsignadas(idUsuario);
+}
+
+export async function actualizarEstadoObra(
+  idObra: string,
+  activo: boolean,
+): Promise<Obra> {
+  const actualizada = await actualizarEstadoObraRepo(idObra, activo);
+
+  if (!actualizada) {
+    throw new AppError(404, 'Obra no encontrada');
+  }
+
+  return actualizada;
 }
 
 export async function eliminarObra(idObra: string): Promise<void> {

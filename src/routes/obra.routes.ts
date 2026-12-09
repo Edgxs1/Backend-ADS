@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  actualizarEstado,
   crear,
   desasignarUsuario,
   eliminar,
@@ -10,6 +11,7 @@ import { authMiddleware } from '../middlewares/auth.middleware.js';
 import { roleMiddleware } from '../middlewares/role.middleware.js';
 import { validateBody, validateParams } from '../middlewares/validate.middleware.js';
 import {
+  actualizarEstadoObraSchema,
   crearObraSchema,
   obraIdParamsSchema,
   obraUsuarioParamsSchema,
@@ -28,5 +30,11 @@ obraRouter.delete(
   '/:id_obra/usuarios/:id_usuario',
   validateParams(obraUsuarioParamsSchema),
   desasignarUsuario,
+);
+obraRouter.patch(
+  '/:id/estado',
+  validateParams(obraIdParamsSchema),
+  validateBody(actualizarEstadoObraSchema),
+  actualizarEstado,
 );
 obraRouter.delete('/:id', validateParams(obraIdParamsSchema), eliminar);
