@@ -15,8 +15,10 @@ export async function registrarObra(input: CrearObraInput): Promise<Obra> {
   return crearObra(input);
 }
 
-export async function obtenerObras(): Promise<Obra[]> {
-  return listarObras();
+export async function obtenerObras(
+  filtro: 'todas' | 'activas' | 'inactivas' = 'activas',
+): Promise<Obra[]> {
+  return listarObras(filtro);
 }
 
 export async function obtenerObrasAsignadas(idUsuario: string): Promise<Obra[]> {
@@ -24,7 +26,8 @@ export async function obtenerObrasAsignadas(idUsuario: string): Promise<Obra[]> 
   const rol = usuario ? ROL_BY_ID[usuario.id_rol] : undefined;
 
   if (rol === 'Administrador') {
-    return listarObras();
+    // El selector de obra solo muestra obras activas (incluso para Admin).
+    return listarObras('activas');
   }
 
   return listarObrasAsignadas(idUsuario);

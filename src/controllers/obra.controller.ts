@@ -24,7 +24,31 @@ export async function crear(req: Request, res: Response, next: NextFunction): Pr
 
 export async function listar(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const obras = await obtenerObras();
+    // Solo Administrador llega aquí (router.use global). ?estado= admite
+    // todas|activas|inactivas; ?incluirInactivas=true equivale a todas.
+    // Por defecto se mantienen solo las activas (selector de obra seguro).
+    const estadoRaw = req.query['estado'];
+    const estado = Array.isArray(estadoRaw) ? estadoRaw[0] : estadoRaw;
+    const incluirRaw = req.query['incluirInactivas'];
+    const incluirInactivas =
+      (Array.isArray(incluirRaw) ? incluirRaw[0] : incluirRaw) === 'true';
+
+    let filtro: 'todas' | 'activas' | 'inactivas' = incluirInactivas
+      ? 'todas'
+      : 'activas';
+
+    if (estado !== undefined) {
+      if (estado === 'todas' || estado === 'activas' || estado === 'inactivas') {
+        filtro = estado;
+      } else {
+        throw new AppError(
+          400,
+          "Parámetro estado inválido (usa 'todas', 'activas' o 'inactivas')",
+        );
+      }
+    }
+
+    const obras = await obtenerObras(filtro);
     res.status(200).json({ success: true, data: obras });
   } catch (error) {
     next(error);

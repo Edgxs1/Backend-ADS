@@ -33,12 +33,23 @@ export async function crearObra(input: CrearObraInput): Promise<Obra> {
   return data as Obra;
 }
 
-export async function listarObras(): Promise<Obra[]> {
-  const { data, error } = await supabaseAdmin
+export type FiltroEstadoObras = 'todas' | 'activas' | 'inactivas';
+
+export async function listarObras(
+  filtro: FiltroEstadoObras = 'activas',
+): Promise<Obra[]> {
+  let consulta = supabaseAdmin
     .from('obras')
     .select(COLUMNS)
-    .eq('activo', true)
     .order('nombre', { ascending: true });
+
+  if (filtro === 'activas') {
+    consulta = consulta.eq('activo', true);
+  } else if (filtro === 'inactivas') {
+    consulta = consulta.eq('activo', false);
+  }
+
+  const { data, error } = await consulta;
 
   if (error) {
     throw new AppError(500, 'No se pudieron obtener las obras');
