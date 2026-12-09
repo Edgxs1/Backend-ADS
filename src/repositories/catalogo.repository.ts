@@ -22,6 +22,8 @@ export interface ConceptoConPartida extends Concepto {
   cantidad_anterior: number;
   importe_anterior: number;
   saldo_cantidad: number;
+  conteo_estimaciones: number;
+  tiene_estimaciones: boolean;
 }
 
 export interface CrearConceptoInput {
@@ -228,10 +230,30 @@ export async function obtenerCatalogosPorObra(
       )
     : new Map<string, AcumuladoPrevio>();
 
+  const idsConcepto = filas.map((fila) => fila.id_concepto);
+  const conteoPorConcepto = new Map<string, number>();
+
+  if (idsConcepto.length > 0) {
+    const { data: detalles, error: errorDetalles } = await supabaseAdmin
+      .from('estimacion_conceptos')
+      .select('id_concepto')
+      .in('id_concepto', idsConcepto);
+
+    if (errorDetalles) {
+      throw new AppError(500, 'No se pudieron obtener los conceptos estimados');
+    }
+
+    for (const detalle of detalles ?? []) {
+      const idConcepto = String(detalle.id_concepto);
+      conteoPorConcepto.set(idConcepto, (conteoPorConcepto.get(idConcepto) ?? 0) + 1);
+    }
+  }
+
   return filas.map(({ partidas, ...concepto }) => {
     const acumulado = acumulados.get(concepto.id_concepto);
     const cantidadAnterior = acumulado?.cantidad ?? 0;
     const importeAnterior = acumulado?.importe ?? 0;
+    const conteoEstimaciones = conteoPorConcepto.get(concepto.id_concepto) ?? 0;
 
     return {
       ...concepto,
@@ -239,6 +261,8 @@ export async function obtenerCatalogosPorObra(
       cantidad_anterior: Number(cantidadAnterior.toFixed(2)),
       importe_anterior: importeAnterior,
       saldo_cantidad: Number((concepto.cantidad - cantidadAnterior).toFixed(2)),
+      conteo_estimaciones: conteoEstimaciones,
+      tiene_estimaciones: conteoEstimaciones > 0,
     };
   });
 }
@@ -285,7 +309,7 @@ export async function eliminarConcepto(
   idConcepto: string,
 ): Promise<void> {
   const { count, error: errorUso } = await supabaseAdmin
-    .from('estimaciones_detalle')
+    .from('estimacion_conceptos')
     .select('id_detalle', { count: 'exact', head: true })
     .eq('id_concepto', idConcepto);
 
@@ -296,7 +320,7 @@ export async function eliminarConcepto(
   if ((count ?? 0) > 0) {
     throw new AppError(
       409,
-      'No se puede eliminar un concepto que ya tiene estimaciones asociadas',
+      'No se puede eliminar este concepto porque ya está vinculado a una o más estimaciones.',
     );
   }
 
