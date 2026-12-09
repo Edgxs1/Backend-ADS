@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { mensajeErrorRFC } from '../utils/rfc.validator.js';
 
 export const TIPOS_ESTIMACION = ['Normal', 'Adicional', 'Extraordinaria'] as const;
 
@@ -59,7 +60,14 @@ export const metadataCaratulaSchema = z
     anticipo_total: fianzaSchema,
     fecha_contrato: fechaOpcionalSchema,
     fecha_adendum: fechaOpcionalSchema,
-    rfc_contratista: textoOpcionalSchema,
+    rfc_contratista: textoOpcionalSchema.superRefine((valor, ctx) => {
+      const mensaje = mensajeErrorRFC(
+        typeof valor === 'string' ? valor : undefined,
+      );
+      if (mensaje) {
+        ctx.addIssue({ code: 'custom', message: mensaje });
+      }
+    }),
     registro_iva: textoOpcionalSchema,
     registro_cmic: textoOpcionalSchema,
     registro_gacm: textoOpcionalSchema,

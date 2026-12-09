@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { passwordSeguroSchema } from './password.schemas.js';
+import { validarRFC } from '../utils/rfc.validator.js';
 
 export const RFC_REGEX =
   /^([A-ZÑ&]{3,4})\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[A-Z0-9]{3}$/i;
@@ -9,9 +10,13 @@ export const actualizarPerfilSchema = z
     rfc: z
       .string()
       .trim()
-      .min(12, 'El RFC debe tener 12 o 13 caracteres')
-      .max(13, 'El RFC debe tener 12 o 13 caracteres')
-      .regex(RFC_REGEX, 'El RFC no tiene un formato válido')
+      .transform((valor) => valor.toUpperCase())
+      .superRefine((valor, ctx) => {
+        const resultado = validarRFC(valor);
+        if (!resultado.valido) {
+          ctx.addIssue({ code: 'custom', message: resultado.mensaje });
+        }
+      })
       .optional(),
     telefono: z
       .string()

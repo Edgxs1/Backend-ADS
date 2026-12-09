@@ -1,8 +1,18 @@
 import { z } from 'zod';
+import { validarRFC } from '../utils/rfc.validator.js';
 
 export const contratistaSchema = z.object({
   razon_social: z.string().trim().min(1).max(200),
-  rfc: z.string().trim().min(1).max(13),
+  rfc: z
+    .string()
+    .trim()
+    .transform((valor) => valor.toUpperCase())
+    .superRefine((valor, ctx) => {
+      const resultado = validarRFC(valor);
+      if (!resultado.valido) {
+        ctx.addIssue({ code: 'custom', message: resultado.mensaje });
+      }
+    }),
   registro_iva: z.string().trim().min(1).max(50),
   registro_cmic: z.string().trim().min(1).max(50),
   registro_gacm: z.string().trim().min(1).max(50),
