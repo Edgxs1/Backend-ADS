@@ -23,6 +23,7 @@ import {
 import { dashboardRouter } from './routes/dashboard.routes.js';
 import { pendientesRouter } from './routes/pendientes.routes.js';
 import { compendioRouter } from './routes/compendio.routes.js';
+import { firmaRouter } from './routes/firma.routes.js';
 
 const nodeRequire = createRequire(import.meta.url);
 const helmet = nodeRequire('helmet') as () => RequestHandler;
@@ -92,6 +93,7 @@ app.use('/api/v1/estimaciones', estimacionDirectaRouter);
 app.use('/api/v1/obras', dashboardRouter);
 app.use('/api/v1/obras', compendioRouter);
 app.use('/api/v1/pendientes', pendientesRouter);
+app.use('/api/v1/firmas', firmaRouter);
 app.use('/api/v1/obras', obraRouter);
 app.use('/api/v1/admin', adminRouter);
 

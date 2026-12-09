@@ -1,5 +1,4 @@
 import type { NextFunction, Request, Response } from 'express';
-import crypto from 'crypto';
 import type {
   CrearNotaDto,
   EditarNotaDto,
@@ -13,14 +12,8 @@ import {
   registrarNota,
   sellarNota,
 } from '../services/bitacora.service.js';
-import {
-  ESTADO_COMPLETADA,
-  ESTADO_PENDIENTE_FIRMA,
-  obtenerNotaPorId,
-} from '../repositories/bitacora.repository.js';
-import { createAnonClient, supabaseAdmin } from '../config/supabase.js';
+import { obtenerNotaPorId } from '../repositories/bitacora.repository.js';
 import { AppError } from '../shared/errors/AppError.js';
-import { verificarAccesoObra } from '../shared/security/acceso-obra.js';
 
 function requerirParam(req: Request, nombre: string): string {
   const raw = req.params[nombre];
@@ -133,134 +126,24 @@ export async function cambiarEstado(
   }
 }
 
-export const firmarNotaController = async (req: Request, res: Response) => {
+export const firmarNotaController = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const idNota = req.params.id;
-    const { password } = req.body;
-
+    const idNota = String(req.params.id ?? '');
+    const { password } = (req.body ?? {}) as { password?: string };
     const userId = (req.user as any)?.id || (req.user as any)?.id_usuario;
     if (!userId) {
       return res.status(401).json({ success: false, message: 'Usuario no autenticado' });
     }
-
-    const { data: perfilUsuario, error: errorPerfil } = await supabaseAdmin
-      .from('usuarios')
-      .select('id_rol, rfc')
-      .eq('id_usuario', userId)
-      .maybeSingle();
-
-    if (errorPerfil || !perfilUsuario) {
-      return res.status(401).json({ success: false, message: 'Perfil de usuario no encontrado en la BD' });
+    if (!idNota) {
+      return res.status(400).json({ success: false, message: 'Falta el parámetro id' });
     }
 
-    const { data: nota, error: errorNota } = await supabaseAdmin
-      .from('bitacora_notas')
-      .select('*')
-      .eq('id_nota', idNota)
-      .maybeSingle();
+    const idObra = await resolverIdObraNota(req, idNota);
+    const nota = await sellarNota(idObra, idNota, userId, password ?? '');
 
-    if (errorNota) {
-      console.error('🚨 Error BD al buscar nota:', errorNota);
-      return res.status(500).json({ success: false, message: 'Error interno al buscar nota' });
-    }
-    if (!nota) {
-      return res.status(404).json({ success: false, message: 'La nota de bitácora no fue encontrada' });
-    }
-
-    try {
-      await verificarAccesoObra(userId, String(nota.id_obra));
-    } catch (error) {
-      const appError = error as AppError;
-      return res
-        .status(appError.statusCode ?? 500)
-        .json({ success: false, message: appError.message });
-    }
-
-    let columnaFirma = '';
-    const rolId = perfilUsuario.id_rol;
-
-    if (rolId === 2) columnaFirma = 'firma_superintendente';
-    else if (rolId === 3) columnaFirma = 'firma_supervisor';
-    else if (rolId === 4) columnaFirma = 'firma_residente';
-    else {
-      return res.status(403).json({ success: false, message: 'Tu rol no está autorizado para firmar' });
-    }
-
-    if ((nota as any)[columnaFirma] !== null) {
-      return res.status(400).json({ success: false, message: 'Ya has firmado esta nota previamente' });
-    }
-
-    const authClient = createAnonClient();
-    const { error: signInError } = await authClient.auth.signInWithPassword({
-      email: (req.user as any)?.email || '',
-      password,
-    });
-
-    if (signInError && password) {
-      const usuario = await supabaseAdmin
-        .from('usuarios')
-        .select('correo')
-        .eq('id_usuario', userId)
-        .maybeSingle();
-      if (usuario.data?.correo) {
-        const { error: signInError2 } = await authClient.auth.signInWithPassword({
-          email: usuario.data.correo,
-          password,
-        });
-        if (signInError2) {
-          return res.status(401).json({ success: false, message: 'Contraseña incorrecta' });
-        }
-      } else {
-        return res.status(401).json({ success: false, message: 'Contraseña incorrecta' });
-      }
-    }
-
-    const rfc = perfilUsuario.rfc || 'XAXX010101000';
-    const firmaString = `${rfc}-${idNota}-${new Date().toISOString()}-${process.env.FIRMA_SALT || 's4lT_s3gur0'}`;
-    const hashGenerado = crypto.createHash('sha256').update(firmaString).digest('hex');
-
-    const firmaSuperintendente =
-      columnaFirma === 'firma_superintendente'
-        ? hashGenerado
-        : (nota as any).firma_superintendente;
-    const firmaSupervisor =
-      columnaFirma === 'firma_supervisor'
-        ? hashGenerado
-        : (nota as any).firma_supervisor;
-    const firmaResidente =
-      columnaFirma === 'firma_residente'
-        ? hashGenerado
-        : (nota as any).firma_residente;
-
-    const nuevoEstado =
-      firmaSuperintendente && firmaSupervisor && firmaResidente
-        ? ESTADO_COMPLETADA
-        : ESTADO_PENDIENTE_FIRMA;
-
-    const { data: notaActualizada, error: errorUpdate } = await supabaseAdmin
-      .from('bitacora_notas')
-      .update({ [columnaFirma]: hashGenerado, estado: nuevoEstado })
-      .eq('id_nota', idNota)
-      .select('*');
-
-    if (errorUpdate) {
-      console.error('🚨 Error BD al guardar firma:', errorUpdate);
-      return res.status(500).json({ success: false, message: 'Error guardando la firma' });
-    }
-
-    if (!notaActualizada || notaActualizada.length === 0) {
-      console.error('🚨 El UPDATE afectó 0 filas. Revisa políticas de RLS para operaciones UPDATE en bitacora_notas.');
-      return res.status(500).json({ success: false, message: 'No se pudo aplicar la firma (RLS)' });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: 'Nota firmada',
-      data: notaActualizada[0],
-    });
-  } catch (error: any) {
-    console.error('🚨 CRASH EVITADO EN FIRMAR NOTA:', error);
-    return res.status(500).json({ success: false, message: 'Error interno del servidor' });
+    return res.status(200).json({ success: true, message: 'Nota firmada', data: nota });
+  } catch (error) {
+    return next(error);
   }
 };
 
