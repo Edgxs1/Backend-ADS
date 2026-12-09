@@ -47,7 +47,11 @@ export async function agregarFotos(
   idCreadoPor: string,
   archivos: DatosFoto[],
 ): Promise<FotoReporte[]> {
-  if (archivos.length === 0) {
+  const archivosValidos = (Array.isArray(archivos) ? archivos : []).filter(
+    (archivo) => archivo && archivo.buffer && archivo.buffer.length > 0,
+  );
+
+  if (archivosValidos.length === 0) {
     throw new AppError(400, 'No se envió ninguna foto en el campo "fotos"');
   }
 
@@ -55,14 +59,14 @@ export async function agregarFotos(
 
   const existentes = await contarFotosPorReporte(idReporte);
 
-  if (existentes + archivos.length > MAX_FOTOS_POR_REPORTE) {
+  if (existentes + archivosValidos.length > MAX_FOTOS_POR_REPORTE) {
     throw new AppError(
       400,
       `El reporte admite un máximo de ${MAX_FOTOS_POR_REPORTE} fotos`,
     );
   }
 
-  const subidas = await subirFotosStorage(idReporte, archivos);
+  const subidas = await subirFotosStorage(idReporte, archivosValidos);
 
   try {
     return await registrarFotosDB(
