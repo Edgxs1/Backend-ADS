@@ -7,6 +7,7 @@ import {
   actualizarPartida as actualizarPartidaService,
   eliminarPartida as eliminarPartidaService,
   listarPartidasPorObra,
+  obtenerImpactoEliminacion,
   registrarPartida,
 } from '../services/partida.service.js';
 import { AppError } from '../shared/errors/AppError.js';
@@ -81,15 +82,35 @@ export async function actualizar(
   }
 }
 
+export async function impactoEliminacion(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const impacto = await obtenerImpactoEliminacion(
+      requerirIdObra(req),
+      requerirIdPartida(req),
+    );
+
+    res.status(200).json({ success: true, data: impacto });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function eliminar(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
-    await eliminarPartidaService(requerirIdObra(req), requerirIdPartida(req));
+    const resultado = await eliminarPartidaService(
+      requerirIdObra(req),
+      requerirIdPartida(req),
+    );
 
-    res.status(200).json({ success: true, data: { ok: true } });
+    res.status(200).json({ success: true, data: { ok: true, ...resultado } });
   } catch (error) {
     next(error);
   }

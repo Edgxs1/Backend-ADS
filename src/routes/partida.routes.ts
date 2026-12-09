@@ -1,5 +1,11 @@
 import { Router } from 'express';
-import { actualizar, crear, eliminar, listar } from '../controllers/partida.controller.js';
+import {
+  actualizar,
+  crear,
+  eliminar,
+  impactoEliminacion,
+  listar,
+} from '../controllers/partida.controller.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
 import { roleMiddleware } from '../middlewares/role.middleware.js';
 import { validateBody, validateParams } from '../middlewares/validate.middleware.js';
@@ -28,6 +34,14 @@ partidaRouter.put(
   roleMiddleware('Superintendente', 'Administrador', { scope: 'obra' }),
   validateBody(actualizarPartidaSchema),
   actualizar,
+);
+
+partidaRouter.get(
+  '/:id_obra/partidas/:id_partida/impacto-eliminacion',
+  authMiddleware,
+  validateParams(partidaIdParamsSchema),
+  roleMiddleware('Superintendente', 'Administrador', { scope: 'obra' }),
+  impactoEliminacion,
 );
 
 partidaRouter.delete(
