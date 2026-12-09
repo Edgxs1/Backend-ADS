@@ -87,11 +87,16 @@ function numeroNoNegativo(valor: unknown, nombre: string): number {
 function normalizarEstatus(valor: unknown, nombre: string, permitidos: Set<string>): string | null {
   if (valor === undefined || valor === null || valor === '') return null;
   if (typeof valor !== 'string') throw new AppError(400, `El campo "${nombre}" es inválido`);
-  const limpio = valor.trim();
-  if (!permitidos.has(limpio)) {
-    throw new AppError(400, `El campo "${nombre}" tiene un valor no permitido`);
+  const limpio = valor.trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!limpio) return null;
+  const canonico = [...permitidos].find((permitido) => permitido.toLowerCase() === limpio);
+  if (!canonico) {
+    throw new AppError(
+      400,
+      `El campo "${nombre}" tiene un valor no permitido (usa: ${[...permitidos].join(', ')})`,
+    );
   }
-  return limpio;
+  return canonico;
 }
 
 async function obtenerRolActuante(idUsuario: string): Promise<Rol> {
